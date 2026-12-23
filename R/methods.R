@@ -30,7 +30,7 @@ as.data.frame.selection_test <- function(x, ...) x$summary
 #' @param type `"classes"`: simulated counts per class (boxplots) with the
 #'   observed count (red) and the proportional expectation (dashed).
 #'   `"autocorrelation"`: Moran's I (or the semivariogram) by lag, observed
-#'   (red) against the 95\% envelope and median of each null model.
+#'   (red) against the 95% envelope and median of each null model.
 #' @param methods Methods to show (default: all in `x`).
 #' @param boundary Boundary to show (default: the first in `x`).
 #' @param statistic For `type = "autocorrelation"`: `"moran"` or

@@ -26,6 +26,16 @@ install.packages(c("remotes", "terra"))   # terra: only needed for raster/shapef
 remotes::install_github("akallim/kk")
 ```
 
+## Help
+
+```r
+library(firesel)
+?firesel            # start here: loading the background and the fires, all arguments
+?fire_data          # raster files
+?fire_data_vector   # shapefiles and other polygons
+?selection_test     # the test
+```
+
 For development, unpack the folder and run:
 
 ```r
