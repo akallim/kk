@@ -1,0 +1,499 @@
+---
+title: "firesel: testing habitat selection by fires under spatial autocorrelation"
+output:
+  rmarkdown::html_vignette:
+    toc: true
+vignette: >
+  %\VignetteIndexEntry{firesel: guide and examples}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 7, fig.height = 4.5)
+```
+
+# 1. What the package does
+
+The question is simple: **do fires burn some landscape classes more (or less)
+than expected from how much of each class is available?** Examples are land
+cover types, distance zones, or Natura 2000 status.
+
+The usual answer compares observed burned cells per class with the
+proportional expectation, for example with a chi-square test. That test
+treats every burned cell as an independent observation. Burned cells are not
+independent, though: a fire burns hundreds of neighbouring cells together. A
+single large fire falling in class 3 makes class 3 look "selected" with an
+absurdly small p-value. **Spatial autocorrelation inflates significance.**
+
+`firesel` instead uses a **Monte Carlo test with spatially explicit null
+models**:
+
+1. Count the burned cells per class in the real data.
+2. Generate many random fire patterns that keep the observed burned area and,
+   depending on the null model, the number, sizes, shapes and clustering of
+   the fires.
+3. Count the burned cells per class in each random pattern. These counts form
+   the **null distribution**: what you would see if fires ignored the classes
+   but kept their spatial structure.
+4. If the observed count lies in the tail of the null distribution, the class
+   is **selected** (burned more than chance) or **avoided** (burned less).
+
+How realistic the null model is matters. Random scattered points ignore
+autocorrelation, so they give the same over-optimistic answer as a chi-square
+test. Shifted copies of the real fires keep their full spatial structure. The
+package offers 13 null models, so you can see how conclusions depend on
+this choice. It also offers **Moran's I and semivariograms**, so you can check
+which null models reproduce the observed spatial structure.
+
+# 2. Workflow at a glance
+
+```{r eval = FALSE}
+library(firesel)
+
+d   <- fire_data("landscape.asc", "fires.asc")      # 1. read and check the data
+res <- selection_test(d, iterations = 999, seed = 1) # 2. run the null models
+res                                                  # 3. read the results
+plot(res)                                            # 4. look at them
+write.csv(summary(res), "results.csv", row.names = FALSE)
+```
+
+The rest of this guide explains each step. All examples except those in
+section 9 use a small synthetic dataset that ships with the package, so you
+can run them as they are.
+
+# 3. Input data: `fire_data()`
+
+You need two rasters **on the same grid** (same rows, columns, extent and
+cell size):
+
+| raster | content |
+|---|---|
+| **landscape** | the class of every cell. Cells outside the study area must be NODATA (`NA`). Class codes can be any numbers, including 0. |
+| **fires** | burned cells. Normally each fire has its own number (fire ID); unburned cells are 0 or NODATA. |
+
+They can be file names (ESRI ASCII `.asc`, GeoTIFF or anything GDAL reads;
+this needs the `terra` package), `terra::SpatRaster` objects, or plain
+matrices.
+
+```{r}
+library(firesel)
+d <- firesel_example()   # synthetic landscape, 4 classes, irregular study area
+d
+```
+
+The printout gives the size of the study area, the number and sizes of the
+fires, and the available and burned cells per class.
+
+**Options**
+
+* `fire_type = "binary"`: use this if your fire raster only says
+  burned/unburned. Individual fires are then identified as connected patches
+  of burned cells (`directions = 8` joins cells touching at a corner,
+  `directions = 4` does not).
+* `unburned = c(0, -9999)`: values in the fire raster that mean "not burned",
+  in addition to NODATA.
+
+**Checks made for you**
+
+* The two rasters must have the same dimensions (and geometry, if they are
+  rasters).
+* Burned cells outside the study area are removed, with a warning.
+* Fire IDs need not be consecutive.
+
+```{r}
+m <- firesel_example(as = "matrices")        # the same data as plain matrices
+str(m)
+d2 <- fire_data(m$landscape, m$fires)         # identical to d
+```
+
+## 3.1 Polygon inputs (shapefiles): `fire_data_vector()`
+
+If the landscape, the fires or both are **polygon layers** (shapefile,
+GeoPackage, GeoJSON, a `terra::SpatVector` or an `sf` object), use
+`fire_data_vector()`. It rasterises the polygons onto one grid and then calls
+`fire_data()`, so everything afterwards works the same way.
+
+```{r eval = FALSE}
+# both layers as shapefiles, 250 m cells
+d <- fire_data_vector("corine_2000.shp", "fire_perimeters_2007.shp",
+                      landscape_field = "CODE_00",   # attribute with the class
+                      fire_field      = "FIRE_ID",   # attribute identifying fires
+                      resolution      = 250)
+
+# landscape as raster, fires as shapefile: fires are rasterised on the landscape grid
+d <- fire_data_vector("corine2_250.asc", "fires_2007.shp")
+
+# Natura 2000 polygons as landscape, a separate study-area polygon, and the
+# rasterised layers saved for checking in a GIS
+d <- fire_data_vector("natura2000.shp", "fires_jrc_250.asc",
+                      landscape_field = "SITETYPE", study_area = "attica.shp",
+                      write_rasters = "rasterised")
+```
+
+**The grid.** It comes from (in this order) a `template` raster, the
+landscape if it is a raster, or the fires if they are a raster. If both
+layers are polygons, the grid is built from the extent of `study_area` (or
+of the landscape) with the cell size given in `resolution`, in map units.
+Layers in another coordinate system are projected automatically.
+
+**How a fire polygon burns a cell** (`fire_rule`):
+
+| `fire_rule` | a cell is burned when … | effect |
+|---|---|---|
+| `"centre"` (default) | the polygon contains the cell centre | standard GIS rasterisation; area roughly preserved |
+| `"touches"` | the polygon touches the cell at all | fires become larger; small fires are never lost |
+| `"cover"` | at least `min_cover` (default 0.5) of the cell is burned | explicit area threshold |
+
+The cell size and `fire_rule` affect the result, especially for small fires
+relative to the cells. It is worth checking that the conclusions do not
+depend on them.
+
+**Attributes.**
+* `landscape_field` names the attribute holding the class. It may be
+  numeric (e.g. a CORINE code) or text (e.g. "forest"); text classes appear
+  as labels in the results.
+* `fire_field` names the attribute identifying a fire. Polygons with the same
+  value form one fire. Without `fire_field`, each polygon is a separate fire.
+* Where fires overlap, each cell goes to one fire only (the lowest ID), and a
+  message reports how many cells were affected.
+* With `fire_type = "binary"`, the polygons are merged into one burned area,
+  and fires are identified as connected patches, as in `fire_data()`.
+
+A small self-contained example with polygons made in code:
+
+```{r eval = requireNamespace("terra", quietly = TRUE)}
+crs <- "EPSG:2100"   # Greek Grid
+land <- terra::vect(c("POLYGON ((0 0, 500 0, 500 1000, 0 1000, 0 0))",
+                      "POLYGON ((500 0, 1000 0, 1000 1000, 500 1000, 500 0))"), crs = crs)
+land$cover <- c("forest", "shrub")
+fires <- terra::vect(c("POLYGON ((100 100, 300 100, 300 300, 100 300, 100 100))",
+                       "POLYGON ((600 600, 900 600, 900 900, 600 900, 600 600))"), crs = crs)
+fires$id <- c("F07", "F12")
+
+dv <- fire_data_vector(land, fires, landscape_field = "cover", fire_field = "id",
+                       resolution = 100)
+dv
+dv$fire_labels
+terra::plot(dv$rasters$fires, main = "rasterised fires")
+```
+
+# 4. The null models
+
+Every null model creates random fires **with the same total burned area** as
+the observed data. They differ in what else they keep:
+
+| method | what it generates | keeps number and sizes of fires | keeps shapes | clustering |
+|---|---|:-:|:-:|---|
+| `one_block` | one square with the total burned area | no (1 fire) | no | maximal |
+| `blocks` | one square per fire | yes | no | high |
+| `one_circle` | one disc with the total burned area | no | no | maximal |
+| `circles` | one disc per fire | yes | no | high |
+| `scott_gradient` | per fire: a disc whose cells burn with a probability that decreases from 1 (centre) to `scott_min_density` | yes | no | high, fuzzy edges |
+| `scott_uniform` | per fire: a disc where cells burn with constant probability `scott_density` | yes | no | moderate, perforated |
+| `one_walk` | one random walk burning the total area | no | no | moderate, ragged |
+| `walks` | one random walk per fire | yes | no | moderate, ragged |
+| `one_clustered_walk` | one walk attracted to already burned cells | no | no | high, irregular |
+| `clustered_walks` | one clustered walk per fire | yes | no | high, irregular, fire-like |
+| `random_points` | burned cells scattered at random | n/a | no | **none** |
+| `shift` | each real fire moved to a random place, turned or mirrored (8 orientations) | yes | **yes** | as observed |
+| `fractal_holes` | each fire's bounding box filled, then circular holes cut until the fire has its observed size | yes | box only | high |
+
+![One random pattern from each null model (red = burned), produced by the package's simulation engine on a test landscape.](null_models.png)
+
+**Which null model should I use?** There is no single right answer, and
+running several is part of the method:
+
+* `random_points` is the "no autocorrelation" reference. It reproduces the
+  naive analysis and usually finds everything significant.
+* `shift` is the most conservative and most realistic. It keeps every fire
+  exactly as it is and only changes where it is.
+* `clustered_walks` and `scott_*` produce realistic, irregular fire shapes
+  without copying the observed ones.
+* The `one_*` methods are extreme cases: all burned area in one place. They
+  give very wide null distributions.
+
+A class that is selected under all realistic null models is a robust result.
+A class that is selected only under `random_points` is probably an artefact
+of autocorrelation. Section 7 shows how to check which null models reproduce
+the observed spatial structure.
+
+**Parameters** (set with `sim_params()`):
+
+| parameter | default | meaning (original name) |
+|---|---|---|
+| `clustered_walk_k` | 2 | attraction of the clustered walk to burned cells: 0 = most compact, larger = closer to a random walk (`syntelesthsnikos`) |
+| `scott_min_density` | 0.3 | final burn probability in `scott_gradient` (`mindensity`) |
+| `scott_density` | 0.4 | burn probability in `scott_uniform` (`unifdensity`) |
+| `max_tries` | 1000 | attempts to place a fire or fragment before giving up |
+| `walk_stuck`, `clustered_walk_stuck` | 1000, 200 | steps into no-data cells before a walk jumps to the nearest unburned cell |
+
+# 5. Boundaries: `clip`, `torus`, `relocate`
+
+Random fires inevitably reach the edge of the study area. The `boundary`
+argument decides what happens then:
+
+| boundary | what happens at the edge | use for |
+|---|---|---|
+| `"clip"` | fires stop at the grid edge and at no-data cells and continue growing elsewhere. A shifted fire must fit completely. | any study area; the original default (`torus = 0`) |
+| `"torus"` | the rectangle wraps around: leaving on the right re-enters on the left, leaving at the bottom re-enters at the top | **rectangular** study areas without no-data (original `torus = 1`) |
+| `"relocate"` | the fire shape is built freely; the parts that fall outside the study area or on another fire are re-placed at a new random position, until the whole area is placed | **irregular** study areas (the original `StudyArea_irreg_torus` program) |
+
+![The same two null models under the three boundary treatments.](boundaries.png)
+
+With `"clip"`, large fires near the edges of an irregular area are
+under-represented, because they often do not fit. With `"relocate"`, every
+fire's area is used, but fires near the edge can be split into fragments. You
+can run several boundaries at once and compare:
+`boundary = c("clip", "relocate")`.
+
+If a fire cannot be placed completely, for example because the study area is
+crowded, the cells that could not be placed are reported in
+`res$shortfall`, and you get a warning.
+
+# 6. Running the test: `selection_test()`
+
+```{r}
+res <- selection_test(d,
+                      methods = c("random_points", "shift", "clustered_walks"),
+                      iterations = 199, boundary = "clip", seed = 1)
+res
+```
+
+**Main arguments**
+
+| argument | meaning |
+|---|---|
+| `methods` | `"all"` (default) or any of `firesel_methods()` |
+| `iterations` | number of random patterns per method. Use 999 or more for final results; the smallest possible p-value is 2/(iterations + 1). |
+| `boundary` | `"clip"`, `"torus"`, `"relocate"`, or several |
+| `autocorrelation`, `lags`, `neighbourhood` | Moran's I / semivariogram, see section 7 |
+| `params` | null model parameters, `sim_params()` |
+| `keep_grids` | number of random patterns to keep as maps, per method |
+| `seed` | makes the run reproducible |
+| `conf_levels`, `alpha` | envelopes reported, and the significance level of the `selection` column |
+
+**Reading the results.** `summary(res)` returns the full table, with one row
+per method, boundary and class:
+
+| column | meaning |
+|---|---|
+| `available` | cells of this class in the study area |
+| `observed` | burned cells of this class in the data |
+| `expected` | proportional expectation: available share × total burned |
+| `sim_mean`, `sim_sd`, `sim_min`, `sim_max` | the null distribution |
+| `lower_90` … `upper_99` | envelopes: e.g. 95% of simulations lie between `lower_95` and `upper_95` |
+| `n_less`, `n_more` | number of simulations below / above the observed count |
+| `p_value` | two-sided Monte Carlo p-value, 2 (min(n≤, n≥) + 1) / (N + 1) |
+| `selection` | `"selected"`, `"avoided"` or `"ns"` at level `alpha` |
+| `ratio` | observed / simulated mean (> 1 burned more than expected) |
+| `p_null_vs_expected` | does the null model itself deviate from the proportional expectation? (A diagnostic: edge effects in an irregular area can make some classes harder to reach.) |
+
+```{r}
+s <- summary(res)
+s[s$method == "shift", c("class", "observed", "sim_mean", "lower_95", "upper_95", "p_value", "selection")]
+```
+
+In the example data the fires were made to start preferentially in class 4.
+Class 4 should therefore be "selected" under every null model. Other classes
+may be significant under `random_points` only, because of autocorrelation.
+
+```{r fig.height = 3.5}
+plot(res)    # boxplots of the null distributions; red = observed, dashed = proportional
+```
+
+# 7. Spatial autocorrelation: Moran's I and semivariogram
+
+A null model is credible if the random patterns it produces are about as
+spatially clustered as the real fires. To check this, ask for the
+autocorrelation of the observed pattern and of every simulated pattern:
+
+```{r}
+res2 <- selection_test(d,
+                       methods = c("random_points", "walks", "clustered_walks", "shift"),
+                       iterations = 99, autocorrelation = TRUE, lags = 1:15,
+                       neighbourhood = "queen", seed = 2)
+res2$autocorrelation$observed
+```
+
+```{r fig.height = 5}
+plot(res2, type = "autocorrelation")                           # Moran's I
+```
+
+```{r eval = FALSE}
+plot(res2, type = "autocorrelation", statistic = "semivariance")
+```
+
+The red line is the observed correlogram. The grey band holds 95% of the
+simulated correlograms, and the dashed line is their median. **Null models
+whose band contains the red line reproduce the observed autocorrelation;**
+their selection results are the trustworthy ones. `random_points` will be
+near zero at all lags.
+
+**Definitions.** For burned (1) / unburned (0) cells *x* in the study area,
+with mean *x̄* and *n* cells, at lag *L*:
+
+* Moran's I = n Σ (xᵢ − x̄)(xⱼ − x̄) / (W Σ (xᵢ − x̄)²)
+* semivariance γ(L) = Σ (xᵢ − xⱼ)² / (2W)
+
+The sums run over all pairs of neighbours at lag *L* that are both inside the
+study area, and *W* is the number of such pairs.
+
+**Choosing the neighbourhood.** `neighbourhood` defines which cells are
+neighbours at lag *L*:
+
+| value | neighbours of a cell at lag L |
+|---|---|
+| `"queen"` (default, as in the original) | the 8 cells at distance L along the row, the column and the two diagonals |
+| `"rook"` | the 4 cells at distance L along the row and the column |
+| `"ring"` | **all** cells whose distance is between L − 0.5 and L + 0.5 (the standard correlogram; slower) |
+| a 3×3, 5×5 … 0/1 matrix | the cells marked 1, relative to the centre, scaled by L |
+| a two-column matrix (dx, dy) | these offsets, scaled by L |
+
+```{r}
+fire_autocorrelation(d, lags = 1:5, neighbourhood = "rook")
+
+diag_only <- matrix(c(1, 0, 1,
+                      0, 0, 0,
+                      1, 0, 1), 3, byrow = TRUE)    # only the 4 diagonal neighbours
+fire_autocorrelation(d, lags = 1:5, neighbourhood = diag_only)
+
+fire_autocorrelation(d, lags = 1:5, neighbourhood = cbind(dx = c(1, -1), dy = c(0, 0)))  # east-west only
+```
+
+The default lags are 1 to 25 cells (or half the shorter grid side, if that is
+smaller). Computing time grows with the number of cells × lags × neighbours ×
+iterations. On large grids, use fewer lags (e.g. `lags = c(1, 2, 4, 8, 16, 32)`)
+or a subset of the iterations.
+
+# 8. Looking at the random patterns
+
+Before trusting a null model, look at what it produces:
+
+```{r fig.height = 3}
+sims <- simulate_fires(d, method = "clustered_walks", n = 2, seed = 4)
+op <- par(mfrow = c(1, 3), mar = c(1, 1, 2, 1))
+show <- function(m, main) image(t(m[nrow(m):1, ] > 0), axes = FALSE, main = main,
+                                 col = c("grey90", "red3"))
+show(matrix(d$fire_id, d$nrow, byrow = TRUE), "observed")
+show(sims[[1]], "clustered walk 1")
+show(sims[[2]], "clustered walk 2")
+par(op)
+```
+
+With raster input, `simulate_fires()` returns a multi-layer `SpatRaster`.
+You can plot it with `terra::plot()` or save it with `terra::writeRaster()`.
+`selection_test(..., keep_grids = 5)` keeps the first 5 patterns of every
+method in `res$grids`.
+
+# 9. Worked examples
+
+## 9.1 Your own data, all methods (as in the original program)
+
+```{r eval = FALSE}
+d <- fire_data("E:/projects/Thanasis_selectivity/data/ascii250/corine2_250.asc",
+               "E:/projects/Thanasis_selectivity/data/ascii250/fires_jrc_250.asc")
+d
+res <- selection_test(d, methods = "all", iterations = 999, boundary = "clip", seed = 1)
+write.csv(summary(res), "corine2_results.csv", row.names = FALSE)
+```
+
+## 9.2 Compare boundary treatments
+
+```{r}
+res3 <- suppressWarnings(
+  selection_test(d, methods = c("shift", "clustered_walks"), iterations = 99,
+                 boundary = c("clip", "relocate"), seed = 3, verbose = FALSE))
+s3 <- summary(res3)
+s3[s3$class == 4, c("method", "boundary", "observed", "sim_mean", "p_value", "selection")]
+res3$shortfall
+```
+
+## 9.3 How sensitive is the result to the clustered walk parameter?
+
+```{r}
+out <- lapply(c(0, 2, 8, 32), function(k) {
+  r <- selection_test(d, methods = "clustered_walks", iterations = 99, seed = 5,
+                      params = sim_params(clustered_walk_k = k), verbose = FALSE)
+  cbind(k = k, summary(r)[, c("class", "sim_mean", "sim_sd", "p_value")])
+})
+do.call(rbind, out)
+```
+
+Smaller `k` gives more compact fires and wider null distributions (larger
+`sim_sd`), so the test becomes more conservative.
+
+## 9.4 One table of conclusions across null models
+
+```{r}
+res_all <- suppressWarnings(selection_test(d, iterations = 99, seed = 6, verbose = FALSE))
+s <- summary(res_all)
+xtabs(~ method + selection, data = s)                         # how often each verdict
+reshape(s[, c("method", "class", "selection")], idvar = "method",
+        timevar = "class", direction = "wide")                # verdict per class
+```
+
+## 9.5 Rectangular study area with torus
+
+```{r}
+d_rect <- firesel_example(irregular = FALSE)
+res_t <- selection_test(d_rect, methods = c("blocks", "shift"), iterations = 99,
+                        boundary = "torus", seed = 7, verbose = FALSE)
+res_t
+```
+
+## 9.6 Binary fire map
+
+```{r}
+m <- firesel_example(as = "matrices")
+burned <- (m$fires > 0) * 1                    # only burned / unburned
+d_bin <- fire_data(m$landscape, burned, fire_type = "binary")
+d_bin$nfires                                   # fires found as connected patches
+```
+
+## 9.7 No selection at all (sanity check)
+
+If fires start anywhere with equal probability, no class should be
+selected, apart from about 5% false positives at `alpha = 0.05`:
+
+```{r}
+d0 <- firesel_example(preference = 1, seed = 10)
+summary(selection_test(d0, methods = "shift", iterations = 199, seed = 1,
+                       verbose = FALSE))[, c("class", "observed", "sim_mean", "p_value", "selection")]
+```
+
+# 10. From the original program to `firesel`
+
+| original setting | firesel |
+|---|---|
+| `filename` (landscape), `filename44` (fires) | `fire_data(landscape, fires)`, or `fire_data_vector()` for shapefiles |
+| `testoneblock`, `testblocks`, … `testfractholes` | `methods = c(...)` with the names in section 4 |
+| `torus = 0 / 1`; program `StudyArea_irreg_torus` | `boundary = "clip"` / `"torus"` / `"relocate"` |
+| `iterations` | `iterations` |
+| `outputmoran`, `lagstep` | `autocorrelation = TRUE`, `lags = seq(1, 50, by = lagstep)` |
+| `syntelesthsnikos`, `mindensity`, `unifdensity` | `sim_params(clustered_walk_k, scott_min_density, scott_density)` |
+| `randseed` | `seed` |
+| `testoutput`, `numbergrids` | `keep_grids`, or `simulate_fires()` |
+| `outputalldata` (file `filename5`) | `res$counts` (one matrix per method) |
+| results file `filename3` | `summary(res)`, then `write.csv()` |
+| Moran / semivariance files `filename22`, `filename23` | `res$autocorrelation` |
+
+The script `system.file("scripts", "run_like_original.R", package = "firesel")`
+reproduces the original settings line by line.
+
+# 11. Practical notes
+
+* **Computing time.** Most methods take milliseconds per iteration on grids of
+  tens of thousands of cells. The clustered walks are the slowest, and the
+  autocorrelation usually dominates. Test with `iterations = 99` first, then
+  run 999 or more.
+* **Reproducibility.** Always set `seed`. The same seed, data and settings
+  give identical results.
+* **Shortfall warnings.** These mean some random patterns burned less than
+  the observed area. This is usually because large fires do not fit with
+  `boundary = "clip"` (shift, fractal holes). Small shortfalls are harmless.
+  For large ones, use `boundary = "relocate"` or raise `max_tries`.
+* **Differences from the original code.** The null models are unchanged, but
+  several bugs were fixed (see the package README). Because R's random number
+  generator is used, results agree with old runs statistically, not number
+  for number.
