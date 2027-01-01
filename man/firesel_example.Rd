@@ -10,12 +10,13 @@ firesel_example(
   nfires = 30,
   irregular = TRUE,
   preference = 4,
-  as = c("fire_data", "matrices"),
-  seed = 1
+  as = c("fire_data", "matrices", "polygons", "layers", "shapefiles"),
+  seed = 1,
+  dir = tempdir()
 )
 }
 \arguments{
-\item{nrow, ncol}{Grid size.}
+\item{nrow, ncol}{Grid size (cells only).}
 
 \item{nfires}{Number of fires.}
 
@@ -23,23 +24,39 @@ firesel_example(
 \code{NA}); if \code{FALSE} it is the whole rectangle.}
 
 \item{preference}{How many times more likely a fire is to start in class 4
-than in another class (1 = no selection).}
+than in another class (1 = no selection); for polygons, in shrubland.}
 
 \item{as}{\code{"fire_data"} (ready for \code{\link[=selection_test]{selection_test()}}) or \code{"matrices"}
 (a list with the \code{landscape} and \code{fires} matrices, as you would read
-them from files).}
+them from files). For polygons: \code{"polygons"} (ready for
+\code{\link[=selection_test]{selection_test()}}), \code{"layers"} (a list of two \code{terra::SpatVector}) or
+\code{"shapefiles"} (writes \code{landscape.shp} and \code{fires.shp} to \code{dir} and returns
+their names).}
 
 \item{seed}{Random seed for the example (the global random state is
 restored afterwards).}
+
+\item{dir}{Folder for the shapefiles.}
 }
 \value{
-A \code{\link[=fire_data]{fire_data()}} object or a list of two matrices.
+See \code{as}.
 }
 \description{
 Builds a small synthetic dataset for trying the package: a landscape with
 four classes inside an irregular (elliptical) study area, and fires that
-start preferentially in class 4, so that class 4 should come out as
-"selected".
+start preferentially in class 4.
+}
+\details{
+Starting more often in a class does not guarantee that more of it burns.
+With the default settings, the largest fire falls mostly in class 1, so
+class 1 burns more, and class 4 less, than expected from their areas. These
+differences are significant with \code{random_points}, which ignores the
+clustering of burned cells, but not with realistic methods such as \code{shift}
+or \code{clustered_walks}.
+
+The polygon version (\code{as = "polygons"}, \code{"layers"} or \code{"shapefiles"}) is a
+different dataset: four land-cover polygons, and irregular fire perimeters
+that start more often in shrubland. It needs the \code{terra} package.
 }
 \examples{
 d <- firesel_example()

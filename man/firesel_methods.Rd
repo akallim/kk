@@ -32,3 +32,13 @@ autocorrelation).}
 holes are cut until the fire has its observed size.}
 }
 }
+\section{Cells and polygons}{
+
+With raster data all models work on cells. With polygon data, blocks and
+circles are real squares and discs, \code{shift} moves the real fire polygons
+(turned by any angle, see \code{\link[=sim_params]{sim_params()}}), and \code{fractal_holes} cuts real
+circular holes. The Scott clusters, walks and random points are defined step
+by step, so they build their fires from square patches of side \code{grain} (see
+\code{\link[=selection_test]{selection_test()}}); the area of each class inside each patch is exact.
+}
+

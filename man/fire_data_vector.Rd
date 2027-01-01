@@ -2,7 +2,7 @@
 % Please edit documentation in R/fire_data_vector.R
 \name{fire_data_vector}
 \alias{fire_data_vector}
-\title{Prepare data when the landscape and/or the fires are polygons (shapefiles)}
+\title{Convert polygon layers to cells}
 \usage{
 fire_data_vector(
   landscape,
@@ -18,7 +18,9 @@ fire_data_vector(
   fire_type = c("id", "binary"),
   unburned = 0,
   directions = 8,
-  write_rasters = NULL
+  write_rasters = NULL,
+  area_unit = c("ha", "km2", "map"),
+  cell_size = NULL
 )
 }
 \arguments{
@@ -59,7 +61,7 @@ cell (default 0.5).}
 rasterisation (default \code{FALSE}: a cell gets the class of the polygon that
 contains its centre).}
 
-\item{fire_type, unburned, directions}{Passed to \code{\link[=fire_data]{fire_data()}}. With
+\item{fire_type, unburned, directions, area_unit, cell_size}{As in \code{\link[=fire_data]{fire_data()}}. With
 \code{fire_type = "binary"} the fire polygons are treated as one burned area,
 and fires are identified afterwards as connected patches of cells.}
 
@@ -71,10 +73,12 @@ A \code{\link[=fire_data]{fire_data()}} object, with an extra element \code{rast
 landscape and fire rasters that were used.
 }
 \description{
-Like \code{\link[=fire_data]{fire_data()}}, but either layer (or both) can be a polygon layer, e.g.
-a shapefile of land-cover polygons or of fire perimeters. Polygon layers are
-rasterised onto a common grid and the result is passed to \code{\link[=fire_data]{fire_data()}}.
-Requires the \code{terra} package.
+Always uses the cell approach: polygon layers are rasterised onto a common
+grid. \code{\link[=fire_data]{fire_data()}} does the same when one layer is a raster and the other a
+shapefile, or when a \code{resolution} is given, so this function is only needed
+for its extra options (\code{landscape_touches}, \code{write_rasters}) and for scripts
+written for version 0.1.0. To analyse two shapefiles without converting them
+to cells, use \code{\link[=fire_data]{fire_data()}}. Requires the \code{terra} package.
 }
 \details{
 \strong{Grid.} The grid is taken, in this order of priority, from \code{template},

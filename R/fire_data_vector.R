@@ -1,9 +1,11 @@
-#' Prepare data when the landscape and/or the fires are polygons (shapefiles)
+#' Convert polygon layers to cells
 #'
-#' Like [fire_data()], but either layer (or both) can be a polygon layer, e.g.
-#' a shapefile of land-cover polygons or of fire perimeters. Polygon layers are
-#' rasterised onto a common grid and the result is passed to [fire_data()].
-#' Requires the `terra` package.
+#' Always uses the cell approach: polygon layers are rasterised onto a common
+#' grid. [fire_data()] does the same when one layer is a raster and the other a
+#' shapefile, or when a `resolution` is given, so this function is only needed
+#' for its extra options (`landscape_touches`, `write_rasters`) and for scripts
+#' written for version 0.1.0. To analyse two shapefiles without converting them
+#' to cells, use [fire_data()]. Requires the `terra` package.
 #'
 #' @param landscape Landscape: a polygon layer (file name of a shapefile,
 #'   GeoPackage, GeoJSON ..., a `terra::SpatVector` or an `sf` object) or a
@@ -32,7 +34,7 @@
 #' @param landscape_touches For a polygon landscape, use `touches = TRUE` in
 #'   rasterisation (default `FALSE`: a cell gets the class of the polygon that
 #'   contains its centre).
-#' @param fire_type,unburned,directions Passed to [fire_data()]. With
+#' @param fire_type,unburned,directions,area_unit,cell_size As in [fire_data()]. With
 #'   `fire_type = "binary"` the fire polygons are treated as one burned area,
 #'   and fires are identified afterwards as connected patches of cells.
 #' @param write_rasters Optional: a folder, or two file names (landscape, fires),
@@ -79,20 +81,25 @@ fire_data_vector <- function(landscape, fires,
                              fire_rule = c("centre", "touches", "cover"),
                              min_cover = 0.5, landscape_touches = FALSE,
                              fire_type = c("id", "binary"), unburned = 0,
-                             directions = 8, write_rasters = NULL) {
+                             directions = 8, write_rasters = NULL,
+                             area_unit = c("ha", "km2", "map"), cell_size = NULL) {
+  cells_from_layers(landscape, fires, landscape_field, fire_field, resolution, template,
+                    study_area, match.arg(fire_rule), min_cover, landscape_touches,
+                    match.arg(fire_type), unburned, directions, write_rasters,
+                    match.arg(area_unit), cell_size)
+}
+
+cells_from_layers <- function(landscape, fires, landscape_field, fire_field, resolution, template,
+                              study_area, fire_rule, min_cover, landscape_touches, fire_type,
+                              unburned, directions, write_rasters, area_unit, cell_size) {
   if (!requireNamespace("terra", quietly = TRUE))
-    stop("fire_data_vector() needs the 'terra' package: install.packages(\"terra\")")
-  fire_rule <- match.arg(fire_rule)
-  fire_type <- match.arg(fire_type)
+    stop("rasters and shapefiles need the 'terra' package: install.packages(\"terra\")")
   if (min_cover <= 0 || min_cover > 1) stop("'min_cover' must be in (0, 1]")
 
   L <- read_layer(landscape, "landscape")
   Fi <- read_layer(fires, "fires")
   SA <- if (!is.null(study_area)) read_layer(study_area, "study_area") else NULL
   if (!is.null(SA) && SA$type != "vector") stop("'study_area' must be a polygon layer")
-  if (L$type == "raster" && Fi$type == "raster" && is.null(template))
-    message("Both layers are rasters; fire_data_vector() will only align them. ",
-            "fire_data() can be used directly.")
 
   # ---- the grid -------------------------------------------------------------
   grid <- if (!is.null(template)) {
@@ -222,9 +229,14 @@ fire_data_vector <- function(landscape, fires,
     message("Rasters written to ", paste(files, collapse = " and "))
   }
 
-  # ---- hand over to fire_data() ---------------------------------------------
-  d <- fire_data(land_r, fire_r, fire_type = fire_type, unburned = unburned,
-                 directions = directions)
+  d <- cells_from_grids(land_r, fire_r, fire_type, unburned, directions, area_unit, cell_size)
+  if (Fi$type == "vector" && fire_type == "id") {
+    n_all <- length(unique(v$firesel_fire))
+    if (d$nfires < n_all)
+      message(n_all - d$nfires, " of ", n_all, " fires were lost: no cell in the study area was given to them ",
+              "(too small for the cell size, outside the study area, or under another fire). ",
+              "Use smaller cells, fire_rule = \"touches\", or approach = \"polygons\" to keep small fires.")
+  }
   if (!is.null(class_lev)) d$class_labels <- class_lev[d$class_labels]
   if (!is.null(fire_lev) && fire_type == "id") d$fire_labels <- fire_lev[d$fire_labels]
   d$rasters <- list(landscape = land_r, fires = fire_r)
@@ -236,6 +248,8 @@ fire_data_vector <- function(landscape, fires,
 vector_extensions <- c("shp", "gpkg", "geojson", "json", "kml", "kmz", "gml",
                        "sqlite", "fgb", "tab", "mif", "gdb", "dxf", "csv")
 
+is_vector_file <- function(x) tolower(tools::file_ext(sub("/+$", "", x))) %in% vector_extensions
+
 # Returns list(type = "vector" | "raster", obj = SpatVector | SpatRaster)
 read_layer <- function(x, what, want = NULL) {
   if (inherits(x, "SpatVector")) return(list(type = "vector", obj = x))
@@ -245,8 +259,7 @@ read_layer <- function(x, what, want = NULL) {
     return(list(type = "raster", obj = terra::rast(x)))
   if (is.character(x) && length(x) == 1) {
     if (!file.exists(x)) stop(what, " file not found: ", x)
-    ext <- tolower(tools::file_ext(sub("/+$", "", x)))
-    is_vec <- ext %in% vector_extensions
+    is_vec <- is_vector_file(x)
     if (!is.null(want)) is_vec <- want == "vector"
     if (is_vec) return(list(type = "vector", obj = terra::vect(x)))
     return(list(type = "raster", obj = terra::rast(x)))

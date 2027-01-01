@@ -17,7 +17,8 @@ selection_test(
   seed = NULL,
   conf_levels = c(0.9, 0.95, 0.99),
   alpha = 0.05,
-  verbose = TRUE
+  verbose = TRUE,
+  grain = NULL
 )
 }
 \arguments{
@@ -37,7 +38,8 @@ outside the study area or on other fires are re-placed elsewhere; the
 \item{autocorrelation}{If \code{TRUE}, Moran's I and the semivariogram are
 computed for the observed pattern and every simulated pattern.}
 
-\item{lags}{Lags (in cells) for the autocorrelation. Default: 1 to
+\item{lags}{Lags for the autocorrelation, in cells (polygon data: in
+multiples of \code{grain}). Default: 1 to
 \verb{min(25, half the shorter grid side)}.}
 
 \item{neighbourhood}{Which cells are neighbours at lag L:
@@ -50,7 +52,7 @@ matrix with odd sides marking the neighbours at lag 1 around its centre.}
 \item{params}{Null model parameters, see \code{\link[=sim_params]{sim_params()}}.}
 
 \item{keep_grids}{Number of simulated patterns to keep per method (for
-maps); original \code{numbergrids}.}
+maps), as rasters or polygons; original \code{numbergrids}.}
 
 \item{seed}{Optional random seed (uses R's generator, see \code{\link[=set.seed]{set.seed()}}).}
 
@@ -59,17 +61,27 @@ maps); original \code{numbergrids}.}
 \item{alpha}{Significance level for the \code{selection} column.}
 
 \item{verbose}{Print progress.}
+
+\item{grain}{Polygon data only: side, in map units, of the square patches
+used by the Scott, walk and random-point models. It also sets the hole
+sizes of \code{fractal_holes} and the distance between the sampling points for
+the autocorrelation. Default: about 2000 patches for the total burned
+area. Try a few values to see whether your conclusions depend on it.}
 }
 \value{
 An object of class \code{selection_test}: a list with \code{summary} (one row
-per method, boundary and class), \code{counts} (simulated counts per method),
-\code{shortfall}, \code{autocorrelation}, \code{grids} and \code{settings}.
+per method, boundary and class), \code{counts} (simulated burned cells, or areas
+for polygon data, per method), \code{shortfall}, \code{autocorrelation}, \code{grids} and
+\code{settings}. For raster data the summary is in cells; if the cell size is
+known, the last columns repeat the main results as areas (e.g.
+\code{observed_ha}). For polygon data everything is in the \code{area_unit} chosen in
+\code{\link[=fire_data]{fire_data()}}.
 }
 \description{
 For every chosen null model and boundary treatment, \code{iterations} random
 fire patterns with the observed burned area are generated and the burned
-cells per landscape class are counted. The observed counts are compared
-with these null distributions.
+cells (raster data) or burned area (polygon data) per landscape class are
+compared with the observed ones.
 }
 \details{
 The p-value is two-sided:

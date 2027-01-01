@@ -64,8 +64,17 @@ can run them as they are.
 
 # 3. Input data: `fire_data()`
 
-You need two rasters **on the same grid** (same rows, columns, extent and
-cell size):
+`fire_data()` takes rasters, shapefiles, or one of each, and recognises which is
+which:
+
+| landscape | fires | analysed as |
+|---|---|---|
+| raster or matrix | raster or matrix | **cells** (this section) |
+| polygons | polygons | **polygons**, exact areas in hectares (section 3.1) |
+| raster | polygons | **cells** of the landscape raster (section 3.2) |
+| polygons | raster | **cells** of the fire raster (section 3.2) |
+
+Two rasters:
 
 | raster | content |
 |---|---|
@@ -96,8 +105,10 @@ fires, and the available and burned cells per class.
 
 **Checks made for you**
 
-* The two rasters must have the same dimensions (and geometry, if they are
-  rasters).
+* Two rasters on different grids are aligned to the landscape grid, with a message.
+  Two matrices must have the same dimensions.
+* A single fire covering most of the study area gives a warning: usually the
+  "not burned" value is missing from `unburned`.
 * Burned cells outside the study area are removed, with a warning.
 * Fire IDs need not be consecutive.
 
@@ -107,29 +118,93 @@ str(m)
 d2 <- fire_data(m$landscape, m$fires)         # identical to d
 ```
 
-## 3.1 Polygon inputs (shapefiles): `fire_data_vector()`
+**Areas.** Results are numbers of cells. When the cell size is known, the summary
+also has areas, e.g. `observed_ha`. Rasters without a coordinate system are taken to
+be in metres; for matrices, give `cell_size` (in metres).
 
-If the landscape, the fires or both are **polygon layers** (shapefile,
-GeoPackage, GeoJSON, a `terra::SpatVector` or an `sf` object), use
-`fire_data_vector()`. It rasterises the polygons onto one grid and then calls
-`fire_data()`, so everything afterwards works the same way.
+## 3.1 Two shapefiles: the polygon approach
+
+With two polygon layers (shapefile, GeoPackage, GeoJSON, `terra::SpatVector` or
+`sf`), nothing is converted to cells. The burned area of each class comes from exact
+polygon overlay, so there is no cell size to choose and small fires keep their size.
 
 ```{r eval = FALSE}
-# both layers as shapefiles, 250 m cells
-d <- fire_data_vector("corine_2000.shp", "fire_perimeters_2007.shp",
-                      landscape_field = "CODE_00",   # attribute with the class
-                      fire_field      = "FIRE_ID",   # attribute identifying fires
-                      resolution      = 250)
-
-# landscape as raster, fires as shapefile: fires are rasterised on the landscape grid
-d <- fire_data_vector("corine2_250.asc", "fires_2007.shp")
-
-# Natura 2000 polygons as landscape, a separate study-area polygon, and the
-# rasterised layers saved for checking in a GIS
-d <- fire_data_vector("natura2000.shp", "fires_jrc_250.asc",
-                      landscape_field = "SITETYPE", study_area = "attica.shp",
-                      write_rasters = "rasterised")
+d <- fire_data("corine_2000.shp", "fire_perimeters_2007.shp",
+               landscape_field = "CODE_00",   # attribute with the class
+               fire_field      = "FIRE_ID",   # attribute identifying fires
+               study_area      = "attica.shp") # optional
 ```
+
+Example files written by the package:
+
+```{r eval = requireNamespace("terra", quietly = TRUE)}
+shp <- firesel_example(as = "shapefiles")
+dp <- fire_data(shp[1], shp[2], landscape_field = "cover", fire_field = "fire_id")
+dp
+plot(dp)
+```
+
+Everything after this step works as for rasters:
+
+```{r eval = requireNamespace("terra", quietly = TRUE)}
+rp <- selection_test(dp, c("random_points", "shift", "clustered_walks"),
+                     iterations = 199, seed = 1, verbose = FALSE)
+rp
+```
+
+**What differs from cells**
+
+| | cells | polygons |
+|---|---|---|
+| results | number of cells (and hectares) | hectares |
+| `blocks`, `circles`, `fractal_holes` | made of cells | real squares, discs and holes |
+| `shift` | 8 orientations | any angle; see `rotation` in `sim_params()` |
+| walks, Scott, random points | burn cells | burn square patches of side `grain` |
+| `lags` | in cells | in multiples of `grain` |
+| random patterns | rasters or matrices | polygons |
+
+**The patch size, `grain`.** Walks, Scott clusters and random points are defined step
+by step and need a step size. The area of each class inside each patch is exact, but
+the patch size itself affects the result, as the cell size does for rasters: smaller
+patches make the envelopes of `random_points` narrower. The default gives about 2000
+patches for the total burned area. Check that your conclusions hold for a few values:
+
+```{r eval = requireNamespace("terra", quietly = TRUE)}
+out <- lapply(c(50, 100, 200), function(g)
+  cbind(grain = g, summary(selection_test(dp, "clustered_walks", iterations = 99, grain = g,
+                                          seed = 1, verbose = FALSE))[, c("class", "sim_sd", "p_value")]))
+do.call(rbind, out)
+```
+
+**Coordinates.** Areas need a projected coordinate system (metres, not degrees). If the
+landscape is in degrees, give one: `crs = "EPSG:2100"`. Fires in another system are
+projected automatically.
+
+**Overlaps.** Where fires overlap, the shared ground goes to the fire with the lowest
+ID, and a message says how much. If the same ground burned in different years, analyse
+each year separately.
+
+## 3.2 A raster and a shapefile, or polygons converted to cells
+
+When only one layer is a shapefile, it is converted to the grid of the raster. Two
+shapefiles are converted as well if you give a cell size (`resolution`) or a `template`
+raster.
+
+```{r eval = FALSE}
+# landscape as raster, fires as shapefile
+d <- fire_data("corine2_250.asc", "fires_2007.shp", fire_field = "FIRE_ID")
+
+# the same, but keeping the true fire perimeters: raster cells become polygons
+d <- fire_data("corine2_250.asc", "fires_2007.shp", fire_field = "FIRE_ID",
+               approach = "polygons")
+
+# two shapefiles as 250 m cells
+d <- fire_data("corine_2000.shp", "fire_perimeters_2007.shp", landscape_field = "CODE_00",
+               fire_field = "FIRE_ID", resolution = 250)
+```
+
+`fire_data_vector()` from version 0.1.0 does the same conversion and still works. It
+can also save the converted layers (`write_rasters`), to check them in a GIS.
 
 **The grid.** It comes from (in this order) a `template` raster, the
 landscape if it is a raster, or the fires if they are a raster. If both
@@ -171,8 +246,8 @@ fires <- terra::vect(c("POLYGON ((100 100, 300 100, 300 300, 100 300, 100 100))"
                        "POLYGON ((600 600, 900 600, 900 900, 600 900, 600 600))"), crs = crs)
 fires$id <- c("F07", "F12")
 
-dv <- fire_data_vector(land, fires, landscape_field = "cover", fire_field = "id",
-                       resolution = 100)
+dv <- fire_data(land, fires, landscape_field = "cover", fire_field = "id",
+                resolution = 100)
 dv
 dv$fire_labels
 terra::plot(dv$rasters$fires, main = "rasterised fires")
@@ -196,7 +271,7 @@ the observed data. They differ in what else they keep:
 | `one_clustered_walk` | one walk attracted to already burned cells | no | no | high, irregular |
 | `clustered_walks` | one clustered walk per fire | yes | no | high, irregular, fire-like |
 | `random_points` | burned cells scattered at random | n/a | no | **none** |
-| `shift` | each real fire moved to a random place, turned or mirrored (8 orientations) | yes | **yes** | as observed |
+| `shift` | each real fire moved to a random place, turned or mirrored (8 orientations; any angle for polygons) | yes | **yes** | as observed |
 | `fractal_holes` | each fire's bounding box filled, then circular holes cut until the fire has its observed size | yes | box only | high |
 
 ![One random pattern from each null model (red = burned), produced by the package's simulation engine on a test landscape.](null_models.png)
@@ -226,6 +301,8 @@ the observed spatial structure.
 | `scott_min_density` | 0.3 | final burn probability in `scott_gradient` (`mindensity`) |
 | `scott_density` | 0.4 | burn probability in `scott_uniform` (`unifdensity`) |
 | `max_tries` | 1000 | attempts to place a fire or fragment before giving up |
+| `rotation`, `reflect` | `"any"`, `TRUE` | polygons only: how `shift` may turn the fires, and mirror images |
+| `fit_tolerance` | 0.001 | polygons only: fraction of a fire that may be left out when it is placed |
 | `walk_stuck`, `clustered_walk_stuck` | 1000, 200 | steps into no-data cells before a walk jumps to the nearest unburned cell |
 
 # 5. Boundaries: `clip`, `torus`, `relocate`
@@ -278,7 +355,7 @@ per method, boundary and class:
 
 | column | meaning |
 |---|---|
-| `available` | cells of this class in the study area |
+| `available` | cells (polygons: area) of this class in the study area |
 | `observed` | burned cells of this class in the data |
 | `expected` | proportional expectation: available share × total burned |
 | `sim_mean`, `sim_sd`, `sim_min`, `sim_max` | the null distribution |
@@ -287,6 +364,7 @@ per method, boundary and class:
 | `p_value` | two-sided Monte Carlo p-value, 2 (min(n≤, n≥) + 1) / (N + 1) |
 | `selection` | `"selected"`, `"avoided"` or `"ns"` at level `alpha` |
 | `ratio` | observed / simulated mean (> 1 burned more than expected) |
+| `available_ha`, `observed_ha`, `expected_ha`, `sim_mean_ha` | rasters with a known cell size: the same in hectares |
 | `p_null_vs_expected` | does the null model itself deviate from the proportional expectation? (A diagnostic: edge effects in an irregular area can make some classes harder to reach.) |
 
 ```{r}
@@ -294,9 +372,12 @@ s <- summary(res)
 s[s$method == "shift", c("class", "observed", "sim_mean", "lower_95", "upper_95", "p_value", "selection")]
 ```
 
-In the example data the fires were made to start preferentially in class 4.
-Class 4 should therefore be "selected" under every null model. Other classes
-may be significant under `random_points` only, because of autocorrelation.
+In the example data the fires were made to start preferentially in class 4, yet
+class 4 burned *less* than expected (493 cells against about 621). The largest
+fire, with 791 of the 2657 burned cells, happened to fall mostly in class 1.
+Under `random_points` all four classes are therefore significant: class 1 looks
+"selected" and the others "avoided". Under `shift` and `clustered_walks` none
+is. One large fire is enough to mislead a test that ignores autocorrelation.
 
 ```{r fig.height = 3.5}
 plot(res)    # boxplots of the null distributions; red = observed, dashed = proportional
@@ -381,7 +462,8 @@ show(sims[[2]], "clustered walk 2")
 par(op)
 ```
 
-With raster input, `simulate_fires()` returns a multi-layer `SpatRaster`.
+With polygon data, `simulate_fires()` returns a list of polygon layers, which
+`terra::writeVector()` saves as shapefiles. With raster input, it returns a multi-layer `SpatRaster`.
 You can plot it with `terra::plot()` or save it with `terra::writeRaster()`.
 `selection_test(..., keep_grids = 5)` keeps the first 5 patterns of every
 method in `res$grids`.
@@ -466,7 +548,7 @@ summary(selection_test(d0, methods = "shift", iterations = 199, seed = 1,
 
 | original setting | firesel |
 |---|---|
-| `filename` (landscape), `filename44` (fires) | `fire_data(landscape, fires)`, or `fire_data_vector()` for shapefiles |
+| `filename` (landscape), `filename44` (fires) | `fire_data(landscape, fires)` |
 | `testoneblock`, `testblocks`, … `testfractholes` | `methods = c(...)` with the names in section 4 |
 | `torus = 0 / 1`; program `StudyArea_irreg_torus` | `boundary = "clip"` / `"torus"` / `"relocate"` |
 | `iterations` | `iterations` |
@@ -485,7 +567,8 @@ reproduces the original settings line by line.
 
 * **Computing time.** Most methods take milliseconds per iteration on grids of
   tens of thousands of cells. The clustered walks are the slowest, and the
-  autocorrelation usually dominates. Test with `iterations = 99` first, then
+  autocorrelation usually dominates. For polygons, `fractal_holes` is by far the
+  slowest. Test with `iterations = 99` first, then
   run 999 or more.
 * **Reproducibility.** Always set `seed`. The same seed, data and settings
   give identical results.

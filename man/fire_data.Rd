@@ -2,49 +2,132 @@
 % Please edit documentation in R/fire_data.R
 \name{fire_data}
 \alias{fire_data}
-\title{Prepare landscape and fire rasters for analysis}
+\title{Load the landscape and the fires}
 \usage{
 fire_data(
   landscape,
   fires,
   fire_type = c("id", "binary"),
   unburned = 0,
-  directions = 8
+  directions = 8,
+  landscape_field = NULL,
+  fire_field = NULL,
+  approach = c("auto", "cells", "polygons"),
+  study_area = NULL,
+  resolution = NULL,
+  template = NULL,
+  fire_rule = c("centre", "touches", "cover"),
+  min_cover = 0.5,
+  crs = NULL,
+  area_unit = c("ha", "km2", "map"),
+  cell_size = NULL
 )
 }
 \arguments{
-\item{landscape}{Landscape classes: a file name of any raster format GDAL
-reads (e.g. an ESRI ASCII grid \code{.asc} or a GeoTIFF), a \code{terra::SpatRaster},
-or a matrix. Cells that are \code{NA}/NODATA are outside the study area. Class
-values may be any numbers (0 is allowed); they are kept as labels.}
+\item{landscape}{Landscape classes: a file name (raster such as \code{.asc} or
+\code{.tif}; polygons such as \code{.shp} or \code{.gpkg}), a \code{terra} \code{SpatRaster} or
+\code{SpatVector}, an \code{sf} object, or a matrix. In a raster, \code{NA}/NODATA cells
+are outside the study area and every other value, including 0, is a class.
+Polygons together form the study area; gaps between them are outside it.}
 
-\item{fires}{Fires on the same grid: a file name, \code{SpatRaster} or matrix.}
+\item{fires}{Fires, in any of the same forms.}
 
-\item{fire_type}{\code{"id"} (default): each fire has its own value (any
-integers). \code{"binary"}: cells are burned/unburned and individual fires are
-identified as connected patches of burned cells.}
+\item{fire_type}{\code{"id"} (default): each fire has its own value (raster), or
+is given by \code{fire_field} (polygons). \code{"binary"}: the layer only says
+burned/unburned, and fires are identified as connected burned patches.}
 
-\item{unburned}{Values in \code{fires} that mean "not burned", in addition to
-\code{NA}/NODATA. Default \code{0}.}
+\item{unburned}{Values in a fire raster that mean "not burned", in addition
+to \code{NA}/NODATA. Default \code{0}.}
 
-\item{directions}{For \code{fire_type = "binary"}: 8 (cells touching at corners
-belong to the same fire) or 4.}
+\item{directions}{For \code{fire_type = "binary"} with cells: 8 (cells touching
+at corners belong to the same fire) or 4. Polygon patches that touch only
+at a corner are always separate fires.}
+
+\item{landscape_field}{For a polygon landscape: the attribute with the class
+(numbers or text). Required.}
+
+\item{fire_field}{For polygon fires: the attribute identifying each fire.
+Polygons with the same value form one fire. \code{NULL} (default): every
+polygon is a separate fire.}
+
+\item{approach}{\code{"auto"} (default, see the table), \code{"cells"} or
+\code{"polygons"}. With \code{"polygons"}, raster layers are turned into polygons
+along their cell edges, so that fire perimeters in the other layer keep
+their true shape.}
+
+\item{study_area}{Optional polygon layer; everything outside it is excluded.}
+
+\item{resolution, template}{Only for converting polygons to cells: the cell
+size in map units, or a raster whose grid is used. Giving one of them with
+two polygon layers selects the cell approach.}
+
+\item{fire_rule, min_cover}{Only for converting fire polygons to cells: which
+cells burn; see \code{\link[=fire_data_vector]{fire_data_vector()}}.}
+
+\item{crs}{Polygon approach: projected coordinate system for the analysis,
+e.g. \code{"EPSG:2100"}. Default: that of the landscape. Needed when the
+landscape is in degrees.}
+
+\item{area_unit}{Unit of areas: \code{"ha"} (default), \code{"km2"} or \code{"map"}
+(squared map units; for cells, no areas are added to the cell counts).}
+
+\item{cell_size}{Side of a cell in metres (one number, or width and height).
+Only needed to get areas for matrices or for rasters whose cell size is
+missing or wrong.}
 }
 \value{
-An object of class \code{fire_data}.
+An object of class \code{fire_data}; for the polygon approach also of
+class \code{fire_data_polygons}.
 }
 \description{
-Reads (or takes) a landscape raster and a fire raster on the same grid and
-prepares them for \code{\link[=selection_test]{selection_test()}} and \code{\link[=simulate_fires]{simulate_fires()}}.
+Prepares a landscape (background) layer and a fire layer for
+\code{\link[=selection_test]{selection_test()}} and \code{\link[=simulate_fires]{simulate_fires()}}. Each layer can be a raster, a
+shapefile (or other polygon layer) or a matrix; the type is recognised
+automatically and decides how the data are analysed.
 }
 \details{
-Burned cells that fall outside the study area (NODATA in the
-landscape) are dropped with a warning; the original program counted them
-in the fire sizes but not in the observed counts.
+\tabular{lll}{
+   landscape \tab fires \tab approach chosen by \code{"auto"} \cr
+   raster or matrix \tab raster or matrix \tab cells \cr
+   polygons \tab polygons \tab polygons (exact areas) \cr
+   raster \tab polygons \tab cells: the fires are converted to the landscape grid \cr
+   polygons \tab raster \tab cells: the landscape is converted to the fire grid \cr
+}
+
+
+\strong{Cells.} Results are numbers of cells; areas are added when the cell size
+is known. Two rasters on different grids are aligned to the landscape
+(nearest neighbour), with a message. Rasters without a coordinate system
+(e.g. \code{.asc} without \code{.prj}) are assumed to be in metres.
+
+\strong{Polygons.} Nothing is converted to cells: areas come from exact polygon
+overlay. Fires are projected to the coordinate system of the landscape when
+they differ, and invalid polygons are repaired. Where fires overlap, the
+ground goes to the fire with the lowest ID; where landscape classes overlap,
+to the class that comes first in sorted order. Messages report all of these.
+
+\strong{Both.} Burned ground outside the study area is removed with a warning.
 }
 \examples{
+# matrices
 land <- matrix(rep(1:3, each = 400), 30, 40)
 fires <- matrix(0, 30, 40); fires[5:10, 5:12] <- 1; fires[20:22, 30:35] <- 2
-d <- fire_data(land, fires)
+d <- fire_data(land, fires, cell_size = 250)
 d
+
+# shapefiles: write two example files and read them back
+if (requireNamespace("terra", quietly = TRUE)) {
+  shp <- firesel_example(as = "shapefiles")
+  d <- fire_data(shp[1], shp[2], landscape_field = "cover", fire_field = "fire_id")
+  print(d)
+  plot(d)
+}
+
+\dontrun{
+d <- fire_data("landcover.asc", "fires.asc")                # two rasters
+d <- fire_data("corine.shp", "fires.shp",                   # two shapefiles
+               landscape_field = "CODE", fire_field = "FIRE_ID")
+d <- fire_data("landcover.tif", "fires.shp")                # mixed: cells
+d <- fire_data("landcover.tif", "fires.shp", approach = "polygons")
+}
 }

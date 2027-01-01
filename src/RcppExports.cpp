@@ -10,6 +10,72 @@ Rcpp::Rostream<true>&  Rcpp::Rcout = Rcpp::Rcpp_cout_get();
 Rcpp::Rostream<false>& Rcpp::Rcerr = Rcpp::Rcpp_cerr_get();
 #endif
 
+// cpp_poly_overlay
+List cpp_poly_overlay(NumericMatrix land, int K, NumericMatrix fires, int nfires, double w, double h);
+RcppExport SEXP _firesel_cpp_poly_overlay(SEXP landSEXP, SEXP KSEXP, SEXP firesSEXP, SEXP nfiresSEXP, SEXP wSEXP, SEXP hSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< NumericMatrix >::type land(landSEXP);
+    Rcpp::traits::input_parameter< int >::type K(KSEXP);
+    Rcpp::traits::input_parameter< NumericMatrix >::type fires(firesSEXP);
+    Rcpp::traits::input_parameter< int >::type nfires(nfiresSEXP);
+    Rcpp::traits::input_parameter< double >::type w(wSEXP);
+    Rcpp::traits::input_parameter< double >::type h(hSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_poly_overlay(land, K, fires, nfires, w, h));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_poly_observed_ac
+List cpp_poly_observed_ac(NumericMatrix land, int K, NumericMatrix fires, int nfires, double w, double h, int nc, int nr, IntegerVector lags, IntegerVector odx, IntegerVector ody, bool ring);
+RcppExport SEXP _firesel_cpp_poly_observed_ac(SEXP landSEXP, SEXP KSEXP, SEXP firesSEXP, SEXP nfiresSEXP, SEXP wSEXP, SEXP hSEXP, SEXP ncSEXP, SEXP nrSEXP, SEXP lagsSEXP, SEXP odxSEXP, SEXP odySEXP, SEXP ringSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< NumericMatrix >::type land(landSEXP);
+    Rcpp::traits::input_parameter< int >::type K(KSEXP);
+    Rcpp::traits::input_parameter< NumericMatrix >::type fires(firesSEXP);
+    Rcpp::traits::input_parameter< int >::type nfires(nfiresSEXP);
+    Rcpp::traits::input_parameter< double >::type w(wSEXP);
+    Rcpp::traits::input_parameter< double >::type h(hSEXP);
+    Rcpp::traits::input_parameter< int >::type nc(ncSEXP);
+    Rcpp::traits::input_parameter< int >::type nr(nrSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type lags(lagsSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type odx(odxSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type ody(odySEXP);
+    Rcpp::traits::input_parameter< bool >::type ring(ringSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_poly_observed_ac(land, K, fires, nfires, w, h, nc, nr, lags, odx, ody, ring));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_poly_simulate
+List cpp_poly_simulate(NumericMatrix land, int K, NumericMatrix fires, NumericVector fire_area, double w, double h, int nc, int nr, int method, int boundary, List params, int iterations, bool do_ac, IntegerVector lags, IntegerVector odx, IntegerVector ody, bool ring, int keep);
+RcppExport SEXP _firesel_cpp_poly_simulate(SEXP landSEXP, SEXP KSEXP, SEXP firesSEXP, SEXP fire_areaSEXP, SEXP wSEXP, SEXP hSEXP, SEXP ncSEXP, SEXP nrSEXP, SEXP methodSEXP, SEXP boundarySEXP, SEXP paramsSEXP, SEXP iterationsSEXP, SEXP do_acSEXP, SEXP lagsSEXP, SEXP odxSEXP, SEXP odySEXP, SEXP ringSEXP, SEXP keepSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< NumericMatrix >::type land(landSEXP);
+    Rcpp::traits::input_parameter< int >::type K(KSEXP);
+    Rcpp::traits::input_parameter< NumericMatrix >::type fires(firesSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type fire_area(fire_areaSEXP);
+    Rcpp::traits::input_parameter< double >::type w(wSEXP);
+    Rcpp::traits::input_parameter< double >::type h(hSEXP);
+    Rcpp::traits::input_parameter< int >::type nc(ncSEXP);
+    Rcpp::traits::input_parameter< int >::type nr(nrSEXP);
+    Rcpp::traits::input_parameter< int >::type method(methodSEXP);
+    Rcpp::traits::input_parameter< int >::type boundary(boundarySEXP);
+    Rcpp::traits::input_parameter< List >::type params(paramsSEXP);
+    Rcpp::traits::input_parameter< int >::type iterations(iterationsSEXP);
+    Rcpp::traits::input_parameter< bool >::type do_ac(do_acSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type lags(lagsSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type odx(odxSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type ody(odySEXP);
+    Rcpp::traits::input_parameter< bool >::type ring(ringSEXP);
+    Rcpp::traits::input_parameter< int >::type keep(keepSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_poly_simulate(land, K, fires, fire_area, w, h, nc, nr, method, boundary, params, iterations, do_ac, lags, odx, ody, ring, keep));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cpp_run_method
 List cpp_run_method(int ncol, int nrow, IntegerVector cls, IntegerVector fire_id, int nfires, int nclass, int method, int boundary, List params, int iterations, bool do_autocorr, IntegerVector lags, IntegerVector odx, IntegerVector ody, bool ring, int keep);
 RcppExport SEXP _firesel_cpp_run_method(SEXP ncolSEXP, SEXP nrowSEXP, SEXP clsSEXP, SEXP fire_idSEXP, SEXP nfiresSEXP, SEXP nclassSEXP, SEXP methodSEXP, SEXP boundarySEXP, SEXP paramsSEXP, SEXP iterationsSEXP, SEXP do_autocorrSEXP, SEXP lagsSEXP, SEXP odxSEXP, SEXP odySEXP, SEXP ringSEXP, SEXP keepSEXP) {
@@ -70,6 +136,9 @@ END_RCPP
 }
 
 static const R_CallMethodDef CallEntries[] = {
+    {"_firesel_cpp_poly_overlay", (DL_FUNC) &_firesel_cpp_poly_overlay, 6},
+    {"_firesel_cpp_poly_observed_ac", (DL_FUNC) &_firesel_cpp_poly_observed_ac, 12},
+    {"_firesel_cpp_poly_simulate", (DL_FUNC) &_firesel_cpp_poly_simulate, 18},
     {"_firesel_cpp_run_method", (DL_FUNC) &_firesel_cpp_run_method, 16},
     {"_firesel_cpp_autocorrelation", (DL_FUNC) &_firesel_cpp_autocorrelation, 8},
     {"_firesel_cpp_label_patches", (DL_FUNC) &_firesel_cpp_label_patches, 4},

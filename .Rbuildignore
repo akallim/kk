@@ -1,3 +1,5 @@
 ^tools$
 ^.*\.Rproj$
 ^\.Rproj\.user$
+^.*\.(o|dll)$
+^\.gitignore$

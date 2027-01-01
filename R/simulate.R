@@ -7,9 +7,12 @@
 #' @param method One of [firesel_methods()].
 #' @param boundary One of `"clip"`, `"torus"`, `"relocate"`.
 #' @param n Number of patterns.
-#' @return A multi-layer `terra::SpatRaster` if the input was a raster,
-#'   otherwise a list of matrices. Cell values are the simulated fire number,
-#'   0 = unburned, `NA` = outside the study area.
+#' @return Raster input: a multi-layer `terra::SpatRaster`. Matrices: a list of
+#'   matrices. In both, cell values are the simulated fire number, 0 = unburned,
+#'   `NA` = outside the study area. Polygon input: a list of
+#'   `terra::SpatVector` layers with the attribute `fire`, which can be saved
+#'   with `terra::writeVector()`. (The last patch of a fire usually burns only
+#'   partly; maps draw it as a narrower patch.)
 #' @examples
 #' land <- matrix(rep(1:3, each = 400), 30, 40)
 #' fires <- matrix(0, 30, 40); fires[5:10, 5:12] <- 1; fires[20:22, 30:35] <- 2
@@ -18,14 +21,17 @@
 #' image(t(sims[[1]][nrow(sims[[1]]):1, ]))
 #' @export
 simulate_fires <- function(data, method, boundary = "clip", n = 1,
-                           params = sim_params(), seed = NULL) {
+                           params = sim_params(), seed = NULL, grain = NULL) {
   if (!inherits(data, "fire_data")) stop("'data' must be created with fire_data()")
   method <- resolve_methods(method)
   if (length(method) != 1) stop("give exactly one method")
   boundary <- resolve_boundary(boundary)
   if (length(boundary) != 1) stop("give exactly one boundary")
-  if (!is.null(seed)) set.seed(seed)
   n <- as.integer(n)
+  if (inherits(data, "fire_data_polygons"))
+    return(simulate_polygons(data, method, boundary, n, params, seed, grain))
+  check_cell_options(params, grain)
+  if (!is.null(seed)) set.seed(seed)
   r <- cpp_run_method(data$ncol, data$nrow, data$cls, data$fire_id, data$nfires,
                       data$nclass, match(method, firesel_methods()) - 1L,
                       match(boundary, boundary_names()) - 1L, params, n,
@@ -44,12 +50,20 @@ simulate_fires <- function(data, method, boundary = "clip", n = 1,
 #'   a raster, matrix or vector (row-wise) on the same grid; values > 0 (not
 #'   `NA`) are burned.
 #' @return A data frame with columns `lag`, `moran`, `semivariance` and
-#'   `pairs` (number of neighbour pairs used).
+#'   `pairs` (number of neighbour pairs used); for polygon data also `distance`
+#'   (map units). Polygon patterns are sampled at points `grain` apart.
 #' @export
 fire_autocorrelation <- function(data, burned = NULL, lags = NULL,
-                                 neighbourhood = "queen") {
+                                 neighbourhood = "queen", grain = NULL) {
   if (!inherits(data, "fire_data")) stop("'data' must be created with fire_data()")
   nb <- resolve_neighbourhood(neighbourhood)
+  if (inherits(data, "fire_data_polygons")) {
+    if (!is.null(burned)) stop("'burned' can only be used with raster data")
+    lat <- lattice(data, grain)
+    if (is.null(lags)) lags <- default_lags(list(ncol = lat$nc, nrow = lat$nr))
+    return(observed_ac(data, lat, as.integer(lags), nb))
+  }
+  check_cell_options(list(), grain)
   if (is.null(lags)) lags <- default_lags(data)
   b <- if (is.null(burned)) data$fire_id else {
     v <- if (is.vector(burned)) burned else as_grid(burned, "burned")$values

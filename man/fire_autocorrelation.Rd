@@ -4,7 +4,13 @@
 \alias{fire_autocorrelation}
 \title{Moran's I and semivariogram of a burned pattern}
 \usage{
-fire_autocorrelation(data, burned = NULL, lags = NULL, neighbourhood = "queen")
+fire_autocorrelation(
+  data,
+  burned = NULL,
+  lags = NULL,
+  neighbourhood = "queen",
+  grain = NULL
+)
 }
 \arguments{
 \item{data}{A \code{\link[=fire_data]{fire_data()}} object.}
@@ -13,7 +19,8 @@ fire_autocorrelation(data, burned = NULL, lags = NULL, neighbourhood = "queen")
 a raster, matrix or vector (row-wise) on the same grid; values > 0 (not
 \code{NA}) are burned.}
 
-\item{lags}{Lags (in cells) for the autocorrelation. Default: 1 to
+\item{lags}{Lags for the autocorrelation, in cells (polygon data: in
+multiples of \code{grain}). Default: 1 to
 \verb{min(25, half the shorter grid side)}.}
 
 \item{neighbourhood}{Which cells are neighbours at lag L:
@@ -22,10 +29,17 @@ the original), \code{"rook"} (4 cells along rows and columns), \code{"ring"} (al
 cells whose distance is within L +/- 0.5; slower), a two-column matrix of
 offsets (dx, dy) at lag 1 that are multiplied by L, or a square 0/1
 matrix with odd sides marking the neighbours at lag 1 around its centre.}
+
+\item{grain}{Polygon data only: side, in map units, of the square patches
+used by the Scott, walk and random-point models. It also sets the hole
+sizes of \code{fractal_holes} and the distance between the sampling points for
+the autocorrelation. Default: about 2000 patches for the total burned
+area. Try a few values to see whether your conclusions depend on it.}
 }
 \value{
 A data frame with columns \code{lag}, \code{moran}, \code{semivariance} and
-\code{pairs} (number of neighbour pairs used).
+\code{pairs} (number of neighbour pairs used); for polygon data also \code{distance}
+(map units). Polygon patterns are sampled at points \code{grain} apart.
 }
 \description{
 Moran's I and semivariogram of a burned pattern

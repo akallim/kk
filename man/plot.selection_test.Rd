@@ -16,7 +16,7 @@
 \arguments{
 \item{x}{A \code{\link[=selection_test]{selection_test()}} result.}
 
-\item{type}{\code{"classes"}: simulated counts per class (boxplots) with the
+\item{type}{\code{"classes"}: simulated burned cells or areas per class (boxplots) with the
 observed count (red) and the proportional expectation (dashed).
 \code{"autocorrelation"}: Moran's I (or the semivariogram) by lag, observed
 (red) against the 95\% envelope and median of each null model.}

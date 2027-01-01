@@ -6,33 +6,37 @@
 \alias{firesel-package}
 \title{firesel: do fires select or avoid landscape classes?}
 \description{
-\code{firesel} compares the number of burned cells in each class of a background
+\code{firesel} compares the burned area in each class of a background
 map (land cover, distance zones, protection status ...) with what random
-fires would give, taking into account that burned cells are clustered.
+fires would give, taking into account that burned ground is clustered.
 }
 \details{
 You need two layers: the \strong{background} (called \code{landscape} in the
 functions) and the \strong{fires}. The work is done in three steps:
 \enumerate{
-\item load both layers with \code{\link[=fire_data]{fire_data()}} (rasters) or \code{\link[=fire_data_vector]{fire_data_vector()}}
-(shapefiles and other polygons);
+\item load both layers, rasters or shapefiles, with \code{\link[=fire_data]{fire_data()}};
 \item run the test with \code{\link[=selection_test]{selection_test()}};
 \item look at the result with \code{print()}, \code{summary()} and \code{plot()}.
 }
 
 To try the package without any files, use \code{\link[=firesel_example]{firesel_example()}}.
 }
-\section{Which loading function to use}{
-\tabular{lll}{
-   background \tab fires \tab function \cr
-   raster \tab raster, same grid \tab \code{\link[=fire_data]{fire_data()}} \cr
-   raster \tab raster, different grid \tab \code{\link[=fire_data_vector]{fire_data_vector()}} \cr
-   raster \tab polygons \tab \code{\link[=fire_data_vector]{fire_data_vector()}} \cr
-   polygons \tab raster \tab \code{\link[=fire_data_vector]{fire_data_vector()}} \cr
-   polygons \tab polygons \tab \code{\link[=fire_data_vector]{fire_data_vector()}}, with \code{resolution} or \code{template} \cr
-   matrix \tab matrix \tab \code{\link[=fire_data]{fire_data()}} \cr
+\section{Rasters and shapefiles}{
+
+\code{\link[=fire_data]{fire_data()}} recognises the type of each layer and chooses how to analyse
+them:\tabular{lll}{
+   background \tab fires \tab analysed as \cr
+   raster or matrix \tab raster or matrix \tab cells \cr
+   polygons \tab polygons \tab polygons: exact areas, no conversion to cells \cr
+   raster \tab polygons \tab cells of the background raster \cr
+   polygons \tab raster \tab cells of the fire raster \cr
 }
 
+
+To choose yourself, use \code{approach = "cells"} (two polygon layers then also
+need a \code{resolution}) or \code{approach = "polygons"}. Results are numbers of
+cells, with areas added when the cell size is known, or areas in hectares
+for polygons. The functions, the null models and the tests are the same.
 
 Reading files needs the \code{terra} package: \code{install.packages("terra")}.
 Rasters can be ESRI ASCII grids (\code{.asc}), GeoTIFF (\code{.tif}) or any other
@@ -55,8 +59,7 @@ to mean "outside the study area".
 \item \strong{Polygons:} name the attribute (column) that holds the class in
 \code{landscape_field}. It can be numeric or text. If you leave it out, the
 error message lists the available attributes.
-\item \strong{Study area:} with \code{\link[=fire_data_vector]{fire_data_vector()}}, a polygon layer given as
-\code{study_area} limits the analysis to the area inside it.
+\item \strong{Study area:} a polygon layer given as \code{study_area} limits the analysis to the area inside it.
 }
 }
 
@@ -73,8 +76,7 @@ one fire. With the default \code{"id"}, all cells with value 1 would be treated
 as a single fire.
 \item \strong{Polygons:} name the attribute that identifies each fire in
 \code{fire_field}. Polygons with the same value form one fire. Without
-\code{fire_field}, every polygon is a separate fire. \code{fire_rule} sets when a
-polygon burns a cell.
+\code{fire_field}, every polygon is a separate fire.
 }
 
 Burned cells outside the study area are removed, with a warning.
@@ -82,8 +84,9 @@ Burned cells outside the study area are removed, with a warning.
 
 \section{Check what was loaded}{
 
-Print the loaded data before running the test. It shows the size of the
-grid, the number of fires, and the available and burned cells per class. An
+Print the loaded data before running the test, and \code{plot()} it. The printout
+shows whether the data are analysed as cells or polygons, the number of
+fires, and the available and burned cells or area per class. An
 unexpected number of fires usually means that \code{fire_type} or \code{fire_field}
 is wrong. An unexpected class usually means that the area outside the study
 area is not NODATA.
@@ -96,34 +99,31 @@ area is not NODATA.
    \code{fires} \tab  \tab the fires: file name, \code{terra} object or matrix \cr
    \code{fire_type} \tab \code{"id"} \tab \code{"id"}: each fire has its own value; \code{"binary"}: burned/unburned only \cr
    \code{unburned} \tab \code{0} \tab value(s) in a fire raster that mean "not burned", besides NODATA \cr
-   \code{directions} \tab \code{8} \tab for \code{"binary"}: do cells that touch only at a corner belong to the same fire (8) or not (4)? \cr
-}
-
-
-\code{\link[=fire_data_vector]{fire_data_vector()}} also has:\tabular{lll}{
-   argument \tab default \tab meaning \cr
-   \code{landscape_field} \tab  \tab attribute with the class; required for a polygon background \cr
-   \code{fire_field} \tab \code{NULL} \tab attribute identifying each fire \cr
-   \code{resolution} \tab \code{NULL} \tab cell size in map units (e.g. 250 for 250 m); required when both layers are polygons and there is no \code{template} \cr
-   \code{template} \tab \code{NULL} \tab raster whose grid is used for both layers \cr
+   \code{directions} \tab \code{8} \tab for \code{"binary"} with cells: do cells that touch only at a corner belong to the same fire (8) or not (4)? \cr
+   \code{landscape_field} \tab \code{NULL} \tab attribute with the class; required for a polygon background \cr
+   \code{fire_field} \tab \code{NULL} \tab polygon fires: attribute identifying each fire \cr
+   \code{approach} \tab \code{"auto"} \tab \code{"cells"}, \code{"polygons"}, or chosen from the input \cr
    \code{study_area} \tab \code{NULL} \tab polygon layer delimiting the study area \cr
-   \code{fire_rule} \tab \code{"centre"} \tab a fire polygon burns a cell if it contains the cell centre (\code{"centre"}), touches the cell (\code{"touches"}) or covers at least \code{min_cover} of it (\code{"cover"}) \cr
-   \code{min_cover} \tab \code{0.5} \tab minimum burned fraction for \code{fire_rule = "cover"} \cr
-   \code{landscape_touches} \tab \code{FALSE} \tab if \code{TRUE}, background polygons claim every cell they touch \cr
-   \code{write_rasters} \tab \code{NULL} \tab folder, or two file names, where the rasterised layers are saved \cr
+   \code{area_unit} \tab \code{"ha"} \tab unit of areas: \code{"ha"}, \code{"km2"} or \code{"map"} \cr
 }
+
+
+For converting polygons to cells: \code{resolution} (cell size), \code{template} (a
+raster whose grid is used) and \code{fire_rule} (which cells a fire polygon
+burns). For polygons: \code{crs} (projected coordinate system). For matrices:
+\code{cell_size}. See \code{\link[=fire_data]{fire_data()}}.
 }
 
 \section{Arguments for the test}{
 
 These are the arguments of \code{\link[=selection_test]{selection_test()}}:\tabular{lll}{
    argument \tab default \tab meaning \cr
-   \code{data} \tab  \tab the result of \code{\link[=fire_data]{fire_data()}} or \code{\link[=fire_data_vector]{fire_data_vector()}} \cr
+   \code{data} \tab  \tab the result of \code{\link[=fire_data]{fire_data()}} \cr
    \code{methods} \tab \code{"all"} \tab how random fires are made; see \code{\link[=firesel_methods]{firesel_methods()}} \cr
    \code{iterations} \tab \code{999} \tab number of random patterns per method \cr
    \code{boundary} \tab \code{"clip"} \tab at the edge, fires stop (\code{"clip"}), wrap around a rectangular area (\code{"torus"}), or have their outside parts placed elsewhere (\code{"relocate"}) \cr
    \code{autocorrelation} \tab \code{FALSE} \tab also compute Moran's I and the semivariogram? \cr
-   \code{lags} \tab \code{NULL} \tab distances, in cells, for the autocorrelation; \code{NULL} chooses them automatically \cr
+   \code{lags} \tab \code{NULL} \tab distances for the autocorrelation, in cells or multiples of \code{grain}; \code{NULL} chooses them automatically \cr
    \code{neighbourhood} \tab \code{"queen"} \tab neighbours for the autocorrelation: \code{"queen"}, \code{"rook"}, \code{"ring"} or a matrix \cr
    \code{params} \tab \code{sim_params()} \tab settings of the random fires; see \code{\link[=sim_params]{sim_params()}} \cr
    \code{keep_grids} \tab \code{0} \tab number of random patterns to keep as maps, per method \cr
@@ -131,6 +131,7 @@ These are the arguments of \code{\link[=selection_test]{selection_test()}}:\tabu
    \code{conf_levels} \tab \code{c(0.90, 0.95, 0.99)} \tab simulation envelopes to report \cr
    \code{alpha} \tab \code{0.05} \tab significance level for "selected" and "avoided" \cr
    \code{verbose} \tab \code{TRUE} \tab print progress? \cr
+   \code{grain} \tab \code{NULL} \tab polygons only: side of the patches used by the walk, Scott and random-point models \cr
 }
 }
 
@@ -150,17 +151,13 @@ res <- selection_test(d, methods = c("random_points", "shift"),
 res
 plot(res)
 
-# --- Raster files ----------------------------------------------------
+# --- Shapefiles ------------------------------------------------------
 if (requireNamespace("terra", quietly = TRUE)) {
-  # write two example files; with your own data, start at fire_data()
-  m <- firesel_example(as = "matrices")
-  background_file <- tempfile(fileext = ".tif")
-  fires_file <- tempfile(fileext = ".tif")
-  terra::writeRaster(terra::rast(m$landscape), background_file)
-  terra::writeRaster(terra::rast(m$fires), fires_file)
-
-  d <- fire_data(background_file, fires_file)
+  # write two example shapefiles; with your own data, start at fire_data()
+  shp <- firesel_example(as = "shapefiles")
+  d <- fire_data(shp[1], shp[2], landscape_field = "cover", fire_field = "fire_id")
   print(d)
+  print(selection_test(d, c("random_points", "shift"), iterations = 99, seed = 1))
 }
 
 \dontrun{
@@ -172,21 +169,20 @@ d <- fire_data("C:/mydata/landcover.asc", "C:/mydata/fires.asc")
 d <- fire_data("C:/mydata/landcover.asc", "C:/mydata/burned.asc",
                fire_type = "binary")
 
-# raster background, fires as a shapefile
-d <- fire_data_vector("C:/mydata/landcover.asc", "C:/mydata/fires.shp",
-                      fire_field = "FIRE_ID")
+# two shapefiles, analysed as polygons
+d <- fire_data("C:/mydata/landcover.shp", "C:/mydata/fires.shp",
+               landscape_field = "CODE", fire_field = "FIRE_ID")
 
-# both as shapefiles, 250 m cells
-d <- fire_data_vector("C:/mydata/landcover.shp", "C:/mydata/fires.shp",
-                      landscape_field = "CODE", fire_field = "FIRE_ID",
-                      resolution = 250)
+# raster background, fires as a shapefile: cells
+d <- fire_data("C:/mydata/landcover.asc", "C:/mydata/fires.shp",
+               fire_field = "FIRE_ID")
 
 res <- selection_test(d, iterations = 999, seed = 1)
 write.csv(summary(res), "results.csv", row.names = FALSE)
 }
 }
 \seealso{
-\code{\link[=fire_data]{fire_data()}}, \code{\link[=fire_data_vector]{fire_data_vector()}}, \code{\link[=selection_test]{selection_test()}},
+\code{\link[=fire_data]{fire_data()}}, \code{\link[=selection_test]{selection_test()}},
 \code{\link[=plot.selection_test]{plot.selection_test()}}, \code{\link[=simulate_fires]{simulate_fires()}}, \code{\link[=fire_autocorrelation]{fire_autocorrelation()}}
 }
 \author{

@@ -65,5 +65,5 @@ test_that("overlapping fires, study area and errors", {
 
   expect_error(fire_data_vector(p$land, p$fires, landscape_field = "cover"), "resolution")
   expect_error(fire_data_vector(p$land, p$fires, resolution = 100), "landscape_field")
-  expect_error(fire_data(p$land, p$fires), "fire_data_vector")
+  expect_error(fire_data(p$land, p$fires), "landscape_field")
 })

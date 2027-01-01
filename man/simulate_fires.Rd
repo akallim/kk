@@ -10,7 +10,8 @@ simulate_fires(
   boundary = "clip",
   n = 1,
   params = sim_params(),
-  seed = NULL
+  seed = NULL,
+  grain = NULL
 )
 }
 \arguments{
@@ -25,11 +26,20 @@ simulate_fires(
 \item{params}{Null model parameters, see \code{\link[=sim_params]{sim_params()}}.}
 
 \item{seed}{Optional random seed (uses R's generator, see \code{\link[=set.seed]{set.seed()}}).}
+
+\item{grain}{Polygon data only: side, in map units, of the square patches
+used by the Scott, walk and random-point models. It also sets the hole
+sizes of \code{fractal_holes} and the distance between the sampling points for
+the autocorrelation. Default: about 2000 patches for the total burned
+area. Try a few values to see whether your conclusions depend on it.}
 }
 \value{
-A multi-layer \code{terra::SpatRaster} if the input was a raster,
-otherwise a list of matrices. Cell values are the simulated fire number,
-0 = unburned, \code{NA} = outside the study area.
+Raster input: a multi-layer \code{terra::SpatRaster}. Matrices: a list of
+matrices. In both, cell values are the simulated fire number, 0 = unburned,
+\code{NA} = outside the study area. Polygon input: a list of
+\code{terra::SpatVector} layers with the attribute \code{fire}, which can be saved
+with \code{terra::writeVector()}. (The last patch of a fire usually burns only
+partly; maps draw it as a narrower patch.)
 }
 \description{
 Generates random fire patterns with one null model, e.g. to map them and

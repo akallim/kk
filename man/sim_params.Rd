@@ -11,7 +11,10 @@ sim_params(
   max_tries = 1000,
   walk_stuck = 1000,
   clustered_walk_stuck = 200,
-  max_idle_steps = 1e+06
+  max_idle_steps = 1e+06,
+  rotation = c("any", "quarter", "none"),
+  reflect = TRUE,
+  fit_tolerance = 0.001
 )
 }
 \arguments{
@@ -36,6 +39,16 @@ to the nearest unburned cell (original 1000).}
 
 \item{max_idle_steps}{Walk steps without burning a new cell after which the
 walker jumps anyway (safety limit; not in the original).}
+
+\item{rotation}{For \code{shift} with polygon data: \code{"any"} angle (the default),
+\code{"quarter"} turns only, or \code{"none"}. With cells, fires always take one of 8
+orientations (quarter turns and mirror images).}
+
+\item{reflect}{For \code{shift} with polygon data: also use mirror images?}
+
+\item{fit_tolerance}{Polygon data: fraction of a fire's area that may be left
+out when it is placed (\code{shift}, \code{fractal_holes}, boundary \code{"relocate"}), so
+that fires can lie across hairline gaps between polygons.}
 }
 \value{
 A list of parameters.

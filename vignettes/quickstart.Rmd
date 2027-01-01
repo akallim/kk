@@ -1,0 +1,178 @@
+---
+title: "firesel quick start"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{firesel quick start}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 7, fig.height = 2.9)
+library(firesel)
+```
+
+```{css, echo = FALSE}
+@page { size: A4; margin: 16mm; }
+@media print { table, pre, img { break-inside: avoid; } h2 { break-after: avoid; } }
+```
+
+`firesel` tests whether fires burn some classes of a background map (land
+cover, protection status, distance zones ...) more or less than expected by
+chance. Burned ground is clustered, so the package compares the real fires with
+many random fire patterns instead of treating every burned spot as independent.
+
+## 1. Install
+
+On Windows, first install
+[Rtools](https://cran.r-project.org/bin/windows/Rtools/) for your version of R.
+Then, in R:
+
+```{r eval = FALSE}
+install.packages(c("remotes", "terra"))      # terra reads rasters and shapefiles
+remotes::install_github("akallim/kk")
+library(firesel)
+```
+
+To install from the package file instead:
+
+```{r eval = FALSE}
+install.packages("Rcpp")
+install.packages("C:/mydata/firesel_0.2.0.tar.gz", repos = NULL, type = "source")
+```
+
+## 2. Load the background and the fires
+
+You need two layers: the **background** (first argument) and the **fires**
+(second argument). Write paths with forward slashes.
+
+`fire_data()` recognises rasters (`.asc`, `.tif` ...) and shapefiles.
+
+```{r eval = FALSE}
+# two rasters; each fire has its own number, unburned cells are 0 or NODATA
+d <- fire_data("C:/mydata/landcover.asc", "C:/mydata/fires.asc")
+
+# the fire raster has only 1 = burned, 0 = unburned
+d <- fire_data("C:/mydata/landcover.asc", "C:/mydata/burned.asc", fire_type = "binary")
+
+# two shapefiles
+d <- fire_data("C:/mydata/landcover.shp", "C:/mydata/fires.shp",
+               landscape_field = "CODE",     # column with the class
+               fire_field      = "FIRE_ID")  # column identifying each fire
+
+# raster background, fires as a shapefile
+d <- fire_data("C:/mydata/landcover.asc", "C:/mydata/fires.shp", fire_field = "FIRE_ID")
+```
+
+Rasters, and a raster with a shapefile, are analysed as **cells**. Two shapefiles
+are analysed as **polygons**, with exact areas in hectares. Everything after this
+step is the same.
+
+Three things to check in your files:
+
+* In a background raster, cells outside the study area must be NODATA. Zero
+  counts as a class.
+* In a fire raster with only 0 and 1, use `fire_type = "binary"`. Otherwise all
+  burned cells count as one fire.
+* Keep the `.dbf`, `.shx` and `.prj` files next to the `.shp` file.
+
+The rest of this guide uses the example data in the package. Print the data to
+check that the number of fires and the classes are what you expect:
+
+```{r}
+d <- firesel_example()
+d
+```
+
+`available` is the number of cells of each class in the study area, and `burned`
+is how many of them burned. For shapefiles both are in hectares.
+
+```{r maps, echo = FALSE, fig.height = 2.5}
+grid <- function(v) { m <- matrix(v, d$nrow, byrow = TRUE); t(m[d$nrow:1, ]) }
+cls <- d$cls; cls[cls < 0] <- NA
+burned <- ifelse(is.na(cls), NA, d$fire_id > 0)
+op <- par(mfrow = c(1, 2), mar = c(0.5, 0.5, 2, 0.5))
+pal <- c("#e8dfc4", "#b9cf9a", "#7fae7a", "#3f7d5c")
+image(grid(cls), col = pal, axes = FALSE, main = "Background (4 classes)")
+legend("bottomleft", legend = d$class_labels, fill = pal, bty = "n", cex = 0.8)
+image(grid(burned), col = c("grey90", "red3"), axes = FALSE, main = "Fires (red)")
+par(op)
+```
+
+The same for shapefiles, with two example files that the package writes for you:
+
+```{r eval = requireNamespace("terra", quietly = TRUE)}
+shp <- firesel_example(as = "shapefiles")
+d_shp <- fire_data(shp[1], shp[2], landscape_field = "cover", fire_field = "fire_id")
+d_shp
+```
+
+## 3. Run the test: `selection_test()`
+
+```{r}
+res <- selection_test(d, methods = c("random_points", "shift", "clustered_walks"),
+                      iterations = 999, boundary = "clip", seed = 1, verbose = FALSE)
+```
+
+| argument | meaning |
+|-----|--------------------|
+| `methods` | how the random fires are made (`"all"` runs all 13; see `?firesel_methods`) |
+| `iterations` | number of random patterns per method; use 999 or more for final results |
+| `boundary` | what happens at the edge: `"clip"` (fires stop), `"relocate"` (outside parts are placed elsewhere) or `"torus"` (wrap around; rectangular areas only) |
+| `seed` | any number; makes the run reproducible |
+| `grain` | shapefiles only: side, in map units, of the square patches that the walk, Scott and random-point models burn; try a few values |
+
+The methods used here are:
+
+* `random_points` scatters the burned cells and ignores clustering. Use it only
+  as a reference, because it finds significant results too easily.
+* `shift` moves each real fire, with its exact shape, to a random place.
+* `clustered_walks` grows irregular, fire-like patches of the observed sizes.
+
+## 4. Read the output
+
+```{r}
+res
+```
+
+| column | meaning |
+|-----|--------------------|
+| `observed` | burned cells (shapefiles: hectares) of this class in your data |
+| `expected` | burned cells if fires burned each class in proportion to its area |
+| `sim_mean` | average burned cells of this class in the random patterns |
+| `p_value` | how unusual the observed number is among the random patterns |
+| `selection` | `selected`: burned more than by chance; `avoided`: burned less; `ns`: no significant difference |
+
+For rasters with a known cell size there is also `observed_ha`, the burned area in
+hectares.
+
+**Compare the methods.** A class that is selected or avoided under realistic
+methods such as `shift` and `clustered_walks` is a solid result. If it is
+significant only under `random_points`, the clustering of the burned cells
+probably explains it. That is the case here: all four classes are significant
+under `random_points`, but none under `shift` or `clustered_walks`, so these data
+give no solid evidence of selection. `ns` does not prove that fires ignore the class, only that
+these data do not show a difference.
+
+```{r fig.height = 5}
+plot(res)
+```
+
+The boxes show the random patterns, the red dots are your data, and the dashed
+lines are the proportional expectation. A red dot far from its box means the
+class is selected (above) or avoided (below).
+
+Save the full table, which also has the simulation envelopes (`lower_95`,
+`upper_95`) and the ratio of observed to simulated burned cells:
+
+```{r eval = FALSE}
+write.csv(summary(res), "results.csv", row.names = FALSE)
+```
+
+A *shortfall* warning, as in the table under the results above, means that some
+random fires did not fit in the study area. `mean_shortfall_pct` is the average
+percentage of burned cells that were missing. Here it is far below 1%, so it can
+be ignored.
+
+**More help:** `?firesel` explains all arguments, and `vignette("firesel")` is the
+full guide (included when you install from the package file).

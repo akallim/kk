@@ -1,29 +1,33 @@
 #' firesel: do fires select or avoid landscape classes?
 #'
-#' `firesel` compares the number of burned cells in each class of a background
+#' `firesel` compares the burned area in each class of a background
 #' map (land cover, distance zones, protection status ...) with what random
-#' fires would give, taking into account that burned cells are clustered.
+#' fires would give, taking into account that burned ground is clustered.
 #'
 #' You need two layers: the **background** (called `landscape` in the
 #' functions) and the **fires**. The work is done in three steps:
 #'
-#' 1. load both layers with [fire_data()] (rasters) or [fire_data_vector()]
-#'    (shapefiles and other polygons);
+#' 1. load both layers, rasters or shapefiles, with [fire_data()];
 #' 2. run the test with [selection_test()];
 #' 3. look at the result with `print()`, `summary()` and `plot()`.
 #'
 #' To try the package without any files, use [firesel_example()].
 #'
-#' @section Which loading function to use:
+#' @section Rasters and shapefiles:
+#' [fire_data()] recognises the type of each layer and chooses how to analyse
+#' them:
 #'
-#' | background | fires | function |
+#' | background | fires | analysed as |
 #' |---|---|---|
-#' | raster | raster, same grid | [fire_data()] |
-#' | raster | raster, different grid | [fire_data_vector()] |
-#' | raster | polygons | [fire_data_vector()] |
-#' | polygons | raster | [fire_data_vector()] |
-#' | polygons | polygons | [fire_data_vector()], with `resolution` or `template` |
-#' | matrix | matrix | [fire_data()] |
+#' | raster or matrix | raster or matrix | cells |
+#' | polygons | polygons | polygons: exact areas, no conversion to cells |
+#' | raster | polygons | cells of the background raster |
+#' | polygons | raster | cells of the fire raster |
+#'
+#' To choose yourself, use `approach = "cells"` (two polygon layers then also
+#' need a `resolution`) or `approach = "polygons"`. Results are numbers of
+#' cells, with areas added when the cell size is known, or areas in hectares
+#' for polygons. The functions, the null models and the tests are the same.
 #'
 #' Reading files needs the `terra` package: `install.packages("terra")`.
 #' Rasters can be ESRI ASCII grids (`.asc`), GeoTIFF (`.tif`) or any other
@@ -44,8 +48,7 @@
 #' * **Polygons:** name the attribute (column) that holds the class in
 #'   `landscape_field`. It can be numeric or text. If you leave it out, the
 #'   error message lists the available attributes.
-#' * **Study area:** with [fire_data_vector()], a polygon layer given as
-#'   `study_area` limits the analysis to the area inside it.
+#' * **Study area:** a polygon layer given as `study_area` limits the analysis to the area inside it.
 #'
 #' @section Loading the fires:
 #' Give them as the second argument, `fires`.
@@ -59,14 +62,14 @@
 #'   as a single fire.
 #' * **Polygons:** name the attribute that identifies each fire in
 #'   `fire_field`. Polygons with the same value form one fire. Without
-#'   `fire_field`, every polygon is a separate fire. `fire_rule` sets when a
-#'   polygon burns a cell.
+#'   `fire_field`, every polygon is a separate fire.
 #'
 #' Burned cells outside the study area are removed, with a warning.
 #'
 #' @section Check what was loaded:
-#' Print the loaded data before running the test. It shows the size of the
-#' grid, the number of fires, and the available and burned cells per class. An
+#' Print the loaded data before running the test, and `plot()` it. The printout
+#' shows whether the data are analysed as cells or polygons, the number of
+#' fires, and the available and burned cells or area per class. An
 #' unexpected number of fires usually means that `fire_type` or `fire_field`
 #' is wrong. An unexpected class usually means that the area outside the study
 #' area is not NODATA.
@@ -79,33 +82,29 @@
 #' | `fires` | | the fires: file name, `terra` object or matrix |
 #' | `fire_type` | `"id"` | `"id"`: each fire has its own value; `"binary"`: burned/unburned only |
 #' | `unburned` | `0` | value(s) in a fire raster that mean "not burned", besides NODATA |
-#' | `directions` | `8` | for `"binary"`: do cells that touch only at a corner belong to the same fire (8) or not (4)? |
-#'
-#' [fire_data_vector()] also has:
-#'
-#' | argument | default | meaning |
-#' |---|---|---|
-#' | `landscape_field` | | attribute with the class; required for a polygon background |
-#' | `fire_field` | `NULL` | attribute identifying each fire |
-#' | `resolution` | `NULL` | cell size in map units (e.g. 250 for 250 m); required when both layers are polygons and there is no `template` |
-#' | `template` | `NULL` | raster whose grid is used for both layers |
+#' | `directions` | `8` | for `"binary"` with cells: do cells that touch only at a corner belong to the same fire (8) or not (4)? |
+#' | `landscape_field` | `NULL` | attribute with the class; required for a polygon background |
+#' | `fire_field` | `NULL` | polygon fires: attribute identifying each fire |
+#' | `approach` | `"auto"` | `"cells"`, `"polygons"`, or chosen from the input |
 #' | `study_area` | `NULL` | polygon layer delimiting the study area |
-#' | `fire_rule` | `"centre"` | a fire polygon burns a cell if it contains the cell centre (`"centre"`), touches the cell (`"touches"`) or covers at least `min_cover` of it (`"cover"`) |
-#' | `min_cover` | `0.5` | minimum burned fraction for `fire_rule = "cover"` |
-#' | `landscape_touches` | `FALSE` | if `TRUE`, background polygons claim every cell they touch |
-#' | `write_rasters` | `NULL` | folder, or two file names, where the rasterised layers are saved |
+#' | `area_unit` | `"ha"` | unit of areas: `"ha"`, `"km2"` or `"map"` |
+#'
+#' For converting polygons to cells: `resolution` (cell size), `template` (a
+#' raster whose grid is used) and `fire_rule` (which cells a fire polygon
+#' burns). For polygons: `crs` (projected coordinate system). For matrices:
+#' `cell_size`. See [fire_data()].
 #'
 #' @section Arguments for the test:
 #' These are the arguments of [selection_test()]:
 #'
 #' | argument | default | meaning |
 #' |---|---|---|
-#' | `data` | | the result of [fire_data()] or [fire_data_vector()] |
+#' | `data` | | the result of [fire_data()] |
 #' | `methods` | `"all"` | how random fires are made; see [firesel_methods()] |
 #' | `iterations` | `999` | number of random patterns per method |
 #' | `boundary` | `"clip"` | at the edge, fires stop (`"clip"`), wrap around a rectangular area (`"torus"`), or have their outside parts placed elsewhere (`"relocate"`) |
 #' | `autocorrelation` | `FALSE` | also compute Moran's I and the semivariogram? |
-#' | `lags` | `NULL` | distances, in cells, for the autocorrelation; `NULL` chooses them automatically |
+#' | `lags` | `NULL` | distances for the autocorrelation, in cells or multiples of `grain`; `NULL` chooses them automatically |
 #' | `neighbourhood` | `"queen"` | neighbours for the autocorrelation: `"queen"`, `"rook"`, `"ring"` or a matrix |
 #' | `params` | `sim_params()` | settings of the random fires; see [sim_params()] |
 #' | `keep_grids` | `0` | number of random patterns to keep as maps, per method |
@@ -113,13 +112,14 @@
 #' | `conf_levels` | `c(0.90, 0.95, 0.99)` | simulation envelopes to report |
 #' | `alpha` | `0.05` | significance level for "selected" and "avoided" |
 #' | `verbose` | `TRUE` | print progress? |
+#' | `grain` | `NULL` | polygons only: side of the patches used by the walk, Scott and random-point models |
 #'
 #' @section Reading the result:
 #' For each class, `selection` is `"selected"` (burned more than in the random
 #' patterns), `"avoided"` (burned less) or `"ns"` (not significant).
 #' `summary()` returns the full table, which can be saved with [write.csv()].
 #'
-#' @seealso [fire_data()], [fire_data_vector()], [selection_test()],
+#' @seealso [fire_data()], [selection_test()],
 #'   [plot.selection_test()], [simulate_fires()], [fire_autocorrelation()]
 #'
 #' @examples
@@ -131,17 +131,13 @@
 #' res
 #' plot(res)
 #'
-#' # --- Raster files ----------------------------------------------------
+#' # --- Shapefiles ------------------------------------------------------
 #' if (requireNamespace("terra", quietly = TRUE)) {
-#'   # write two example files; with your own data, start at fire_data()
-#'   m <- firesel_example(as = "matrices")
-#'   background_file <- tempfile(fileext = ".tif")
-#'   fires_file <- tempfile(fileext = ".tif")
-#'   terra::writeRaster(terra::rast(m$landscape), background_file)
-#'   terra::writeRaster(terra::rast(m$fires), fires_file)
-#'
-#'   d <- fire_data(background_file, fires_file)
+#'   # write two example shapefiles; with your own data, start at fire_data()
+#'   shp <- firesel_example(as = "shapefiles")
+#'   d <- fire_data(shp[1], shp[2], landscape_field = "cover", fire_field = "fire_id")
 #'   print(d)
+#'   print(selection_test(d, c("random_points", "shift"), iterations = 99, seed = 1))
 #' }
 #'
 #' \dontrun{
@@ -153,14 +149,13 @@
 #' d <- fire_data("C:/mydata/landcover.asc", "C:/mydata/burned.asc",
 #'                fire_type = "binary")
 #'
-#' # raster background, fires as a shapefile
-#' d <- fire_data_vector("C:/mydata/landcover.asc", "C:/mydata/fires.shp",
-#'                       fire_field = "FIRE_ID")
+#' # two shapefiles, analysed as polygons
+#' d <- fire_data("C:/mydata/landcover.shp", "C:/mydata/fires.shp",
+#'                landscape_field = "CODE", fire_field = "FIRE_ID")
 #'
-#' # both as shapefiles, 250 m cells
-#' d <- fire_data_vector("C:/mydata/landcover.shp", "C:/mydata/fires.shp",
-#'                       landscape_field = "CODE", fire_field = "FIRE_ID",
-#'                       resolution = 250)
+#' # raster background, fires as a shapefile: cells
+#' d <- fire_data("C:/mydata/landcover.asc", "C:/mydata/fires.shp",
+#'                fire_field = "FIRE_ID")
 #'
 #' res <- selection_test(d, iterations = 999, seed = 1)
 #' write.csv(summary(res), "results.csv", row.names = FALSE)

@@ -4,7 +4,11 @@ Monte Carlo tests of habitat selection by fires when the burned pattern is
 spatially autocorrelated. R port of the Borland C++ programs
 `StudyArea_irreg`, `StudyArea_reg_both` and `StudyArea_irreg_torus`.
 
-The observed number of burned cells in each landscape class is compared with
+**Input can be rasters, shapefiles or one of each.** Rasters are analysed as
+cells; two shapefiles are analysed as polygons, with exact overlay areas and no
+conversion to cells.
+
+The observed burned cells or area in each landscape class are compared with
 null distributions from 13 randomisation schemes. Each scheme can be run
 under one of three boundary treatments, chosen with `boundary`:
 
@@ -22,7 +26,7 @@ Building the package needs a C++ compiler. On Windows that means
 **Rtools**, matching your R version (https://cran.r-project.org/bin/windows/Rtools/).
 
 ```r
-install.packages(c("remotes", "terra"))   # terra: only needed for raster/shapefile input
+install.packages(c("remotes", "terra"))   # terra reads rasters and shapefiles
 remotes::install_github("akallim/kk")
 ```
 
@@ -31,8 +35,7 @@ remotes::install_github("akallim/kk")
 ```r
 library(firesel)
 ?firesel            # start here: loading the background and the fires, all arguments
-?fire_data          # raster files
-?fire_data_vector   # shapefiles and other polygons
+?fire_data          # rasters and shapefiles
 ?selection_test     # the test
 ```
 
@@ -48,10 +51,13 @@ devtools::install("firesel")
 
 ```r
 library(firesel)
-d <- fire_data("landscape.asc", "fires.asc")      # ASCII grid, GeoTIFF, SpatRaster or matrix
-# or, with shapefiles (either or both layers):
-# d <- fire_data_vector("corine.shp", "fires.shp", landscape_field = "CODE_00",
-#                       fire_field = "FIRE_ID", resolution = 250)
+# two rasters (ASCII grid, GeoTIFF, SpatRaster) or matrices: cells
+d <- fire_data("landscape.asc", "fires.asc")
+# two shapefiles: polygons, areas in hectares
+d <- fire_data("corine.shp", "fires.shp", landscape_field = "CODE_00", fire_field = "FIRE_ID")
+# one of each: cells of the raster (or approach = "polygons")
+d <- fire_data("corine.tif", "fires.shp", fire_field = "FIRE_ID")
+
 res <- selection_test(d,
                       methods = c("random_points", "shift", "clustered_walks"),
                       iterations = 999, boundary = "clip",
@@ -66,6 +72,17 @@ simulate_fires(d, "shift", n = 3) # maps of random patterns
 
 `inst/scripts/run_like_original.R` maps every switch of the original program
 to its argument here.
+
+## New in 0.2.0
+
+- `fire_data()` takes rasters, shapefiles or one of each and picks the approach.
+  Two shapefiles are no longer rasterised unless you give a `resolution`.
+- The polygon approach, until now the separate package `fireselv`, is included:
+  exact areas, real squares and discs, fires shifted at any angle. The walk, Scott
+  and random-point models use square patches whose side is the new argument `grain`.
+- Raster results are the same as in 0.1.0 for the same seed, with extra columns in
+  hectares when the cell size is known.
+- `plot()` works on loaded data. Scripts using `fire_data_vector()` still run as before.
 
 ## Differences from the original code
 
